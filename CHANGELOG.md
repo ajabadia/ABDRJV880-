@@ -1,5 +1,9 @@
 # Changelog — ABDRJV880
 
+## [0.1.2] - 2026-12-21
+### Changed
+- **Audit Remediation & Verification**: Migrated `Jv880PluginRpc.cpp` to `choc::json` + `probe_.setInjectionPoint(...)`, fixed `NoteOff` narrowing in `Jv880PluginAudio.cpp`, completed `MultiBusFxRackModal` / `jv880Bridge.js` 4-partial hydration + `SET_PARAM_KEY`, and verified `pnpm test` (`4/4`) + full `build.bat` (WASM + Vite + MSVC CLAP/VST3/VST2/Standalone + DrySmoke).
+
 ## [0.1.1] - 2026-12-21
 ### Changed
 - **DSP & RT Audio**: Replaced `DspRolandBossReverb` with canonical `DspRolandJvReverb`, added lock-free `SpscQueue<UiCommand, 256>` in `Jv880PluginAudio.cpp`, implemented `getTailSamples()`, and enabled multi-bank `SR-JV80` wave mounting in `Jv880PluginBootstrap.cpp`.

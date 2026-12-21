@@ -1,8 +1,12 @@
 #include "Jv880PluginAdapter.h"
 
+#include <choc/text/choc_JSON.h>
+
 #include <algorithm>
 #include <cmath>
+#include <locale>
 #include <memory>
+#include <sstream>
 
 namespace abd::jv880::plugin
 {
@@ -61,14 +65,16 @@ void Abdrjv880PluginEngine::prepare(double sampleRate, int maxBlockSize) noexcep
     dac32k_.prepare(sampleRate_, 32000.0, 14500.0);
     chorus_.prepare(sampleRate_);
     reverb_.prepare(sampleRate_);
+    probe_.prepare(sampleRate_);
     applyFxParamsLocked();
 }
 
 void Abdrjv880PluginEngine::reset() noexcept
 {
     std::lock_guard<std::mutex> lk(engineMutex_);
-    engine_.reset(); dac32k_.reset(); chorus_.reset(); reverb_.reset();
-    liveTransport_ = {}; peakL_.store(0.0f, std::memory_order_relaxed); peakR_.store(0.0f, std::memory_order_relaxed);
+    engine_.reset(); dac32k_.reset(); chorus_.reset(); reverb_.reset(); probe_.reset();
+    liveTransport_ = {}; activeVoices_.store(0, std::memory_order_relaxed);
+    peakL_.store(0.0f, std::memory_order_relaxed); peakR_.store(0.0f, std::memory_order_relaxed);
 }
 
 void Abdrjv880PluginEngine::applyFxParamsLocked() noexcept
@@ -96,6 +102,7 @@ bool Abdrjv880PluginEngine::loadFactoryPreset(int index) noexcept
 
 bool Abdrjv880PluginEngine::setParamByKey(std::string_view key, float value) noexcept
 {
+    if (!std::isfinite(value)) return false;
     std::lock_guard<std::mutex> lk(engineMutex_);
     if (key == "chorus.enabled") { fxChorusOn_ = value; applyFxParamsLocked(); return true; }
     if (key == "chorus.mode")    { fxChorusMode_ = value; applyFxParamsLocked(); return true; }
@@ -124,8 +131,44 @@ bool Abdrjv880PluginEngine::getParamByKey(std::string_view key, float& outValue)
     return engine_.getParamByKey(key, outValue);
 }
 
-std::string Abdrjv880PluginEngine::serializeStateJson() const { std::lock_guard<std::mutex> lk(engineMutex_); return engine_.serializeStateJson(); }
-bool Abdrjv880PluginEngine::deserializeStateJson(std::string_view j) { std::lock_guard<std::mutex> lk(engineMutex_); return engine_.deserializeStateJson(j); }
+std::string Abdrjv880PluginEngine::serializeStateJson() const
+{
+    std::lock_guard<std::mutex> lk(engineMutex_);
+    std::string base = engine_.serializeStateJson();
+    std::ostringstream fx;
+    fx.imbue(std::locale::classic());
+    fx << ",\"fx\":[" << fxChorusOn_ << ',' << fxChorusMode_ << ',' << fxChorusRate_ << ','
+       << fxChorusDepth_ << ',' << fxChorusMix_ << ',' << fxRevOn_ << ',' << fxRevProg_ << ','
+       << fxRevMix_ << ',' << dac32kOn_ << "]}";
+    const auto pos = base.rfind('}');
+    if (pos != std::string::npos) return base.substr(0, pos) + fx.str();
+    return base;
+}
+
+bool Abdrjv880PluginEngine::deserializeStateJson(std::string_view j)
+{
+    std::lock_guard<std::mutex> lk(engineMutex_);
+    try
+    {
+        const auto v = choc::json::parse(j);
+        if (v.isObject() && v.hasObjectMember("fx") && v["fx"].isArray() && v["fx"].size() >= 9u)
+        {
+            const auto& fx = v["fx"];
+            auto numAt = [&](std::uint32_t i, float fb) {
+                const float x = static_cast<float>(fx[i].getWithDefault<double>(fb));
+                return std::isfinite(x) ? x : fb;
+            };
+            fxChorusOn_ = numAt(0, fxChorusOn_); fxChorusMode_ = numAt(1, fxChorusMode_);
+            fxChorusRate_ = numAt(2, fxChorusRate_); fxChorusDepth_ = numAt(3, fxChorusDepth_);
+            fxChorusMix_ = numAt(4, fxChorusMix_); fxRevOn_ = numAt(5, fxRevOn_);
+            fxRevProg_ = numAt(6, fxRevProg_); fxRevMix_ = numAt(7, fxRevMix_);
+            dac32kOn_ = numAt(8, dac32kOn_);
+            applyFxParamsLocked();
+        }
+    }
+    catch (...) {}
+    return engine_.deserializeStateJson(j);
+}
 const abd::engines::EngineControlInputDescriptor* Abdrjv880PluginEngine::getControlInputDescriptors(std::size_t& n) const noexcept { return engine_.getControlInputDescriptors(n); }
 void Abdrjv880PluginEngine::setControlInputs(const float* v, std::size_t n) noexcept { std::lock_guard<std::mutex> lk(engineMutex_); engine_.setControlInputs(v, n); }
 void Abdrjv880PluginEngine::clearControlInputs() noexcept { std::lock_guard<std::mutex> lk(engineMutex_); engine_.clearControlInputs(); }

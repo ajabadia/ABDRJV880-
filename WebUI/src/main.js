@@ -1,82 +1,142 @@
 import '@abdsynths/midi-keyb/keyboard.css';
-import '@abdsynths/shared/styles';
+import '@abdsynths/shared/styles/core';
 import './styles/jv880-standalone.css';
 
 import {
-  createStandaloneSynthShell, createThemeManager, ensureWorkspaceGate,
-  MidiMonitorModal, MultiBusFxRackModal,
+  createNoticeService, createStandaloneSynthShell, createThemeManager, ensureWorkspaceGate, getThemeFamily,
 } from '@abdsynths/shared/components';
 import { openHardwareMidiModal } from '@abdsynths/shared/components/BankManager/index.js';
 import rolandJv880Contract from '@abdsynths/shared/contracts/roland_jv880.json';
 import { createWorkspaceStorageDriver } from '@abdsynths/shared/utils/BanksStorage/index.js';
 import { createJv880EnginePanel } from '@abdsynths/shared/components/synth-engines';
-import { createKeyboard } from '@abdsynths/midi-keyb';
+import { createDisplayStateBus } from '@abdsynths/shared/components/unit-kit';
 import { createJv880Bridge } from './bridge/jv880Bridge.js';
-import { mountJv880FxStrip } from './ui/jv880FxStrip.js';
-import { buildJv880NavMenus } from './ui/jv880NavSetup.js';
+import { getLocale, initI18n, t } from './i18n/index.js';
+import { buildJv880NavMenus, createNavRightHud } from './ui/jv880NavSetup.js';
+import { mountTopLcdBar } from './ui/topLcdBar.js';
+import { createJv880FxRackController } from './ui/jv880FxRack.js';
+import { mountStandaloneKeyboard } from './ui/keyboardMount.js';
+import { openJv880UnifiedBankModal } from './ui/jv880BankModal.js';
+import { createJv880ToolsController } from './ui/jv880ToolsModals.js';
+import { createJv880CompareController, createJv880PatchHistory, randomizeJv880Patch } from './ui/patchHistory.js';
 
 export async function mountStandaloneJv880(rootEl, options = {}) {
   const bridge = options.bridge || createJv880Bridge();
-  const locale = options.locale || 'es';
+  let locale = initI18n(options.locale || getLocale());
   if (bridge.isNative) {
-    const storageDriver = createWorkspaceStorageDriver({});
     const gate = await ensureWorkspaceGate({
-      synthName: 'ABDRJV880',
-      locale,
-      storageDriver,
+      synthName: 'ABDRJV880', locale, storageDriver: createWorkspaceStorageDriver({}),
       onProvision: () => bridge.rpc('bootstrapWorkspace', {}),
     });
     if (gate?.configured !== true) return null;
   }
 
   const themeMgr = createThemeManager({ defaultFamily: 'jv880', familyStorageKey: 'abdrjv880.themeFamily', schemeStorageKey: 'abdrjv880.polarity' });
-  const polarity = options.initialPolarity || themeMgr.getRenderedScheme();
-  const midiMon = new MidiMonitorModal();
-  const fxRack = new MultiBusFxRackModal({ bridge, locale });
-  const aboutDialog = {
-    appName: 'ABDRJV880',
-    subtitle: 'Roland JV-880 / SR-JV80 Super JV Synthesizer Module',
-    version: '0.1.0',
-    repo: 'ajabadia/ABDRJV880',
-    imageSrc: './assets/models/roland-jv880.webp',
+  let polarity = options.initialPolarity || themeMgr.getRenderedScheme();
+  let activeFamily = themeMgr.getFamily();
+  const displayBus = createDisplayStateBus({ idleTitle: bridge.getPresetName?.() || 'A.Piano 1' });
+  const compareCtrl = createJv880CompareController(bridge, displayBus);
+  let panel = null; let shell = null; let kbd = null; let topLcd = null; let compareBtn = null; let patchHistory = null;
+  let rafId = 0; let pendingPeaks = null; let hardwareReady = false;
+  const fxRack = createJv880FxRackController(bridge, () => locale);
+  const toolsModals = createJv880ToolsController(bridge, {
+    getLocale: () => locale, getPolarity: () => polarity, getFamily: () => activeFamily,
+    onLocaleChange: setLocaleAll, onSchemeChange: (sch) => applyTheme(activeFamily, sch), onThemeFamilyChange: (fam) => applyTheme(fam, polarity),
+  });
+  const setNavMenus = () => shell?.navBar?.setMenus?.(buildJv880NavMenus({ bulkEnabled: hardwareReady }));
+
+  const hud = createNavRightHud(polarity, locale, {
+    onUndo: () => patchHistory?.undo(), onRedo: () => patchHistory?.redo(),
+    onInitAudio: () => { void bridge.initAudio(); }, onRouteMode: (m) => { bridge.setRouteMode(m); hud.setRouteMode(m); },
+    onScanHardware: () => void openHardwareMidiModal({ contracts: [rolandJv880Contract], locale, onStatusChange: (st) => { hardwareReady = Boolean(st?.connected); hud.setHardwareStatus({ connected: hardwareReady, portName: st?.deviceName || '' }); setNavMenus(); } }),
+    onToggleTheme: () => applyTheme(activeFamily, polarity === 'dark' ? 'light' : 'dark'),
+    onToggleLocale: () => setLocaleAll(locale === 'es' ? 'en' : 'es'),
+  });
+  patchHistory = createJv880PatchHistory(bridge, { onRestored: () => { panel?.syncFromBridge?.(); topLcd?.sync?.(); }, onStatus: (st) => hud.setHistoryStatus(st) });
+
+  function applyTheme(nextFam, nextPol) {
+    if (nextFam) themeMgr.setFamily(nextFam);
+    if (nextPol === 'light' || nextPol === 'dark') themeMgr.setScheme(nextPol);
+    activeFamily = themeMgr.getFamily(); polarity = themeMgr.getRenderedScheme();
+    const id = themeMgr.apply(polarity);
+    if (shell) { shell.themeFamily = activeFamily; shell.applyTheme(id); }
+    hud.setPolarity(polarity);
+    shell?.navBar?.setActiveValues?.({ ...(shell.navBar.options.activeValues || {}), setThemeFamily: activeFamily, switchLocale: locale });
+  }
+
+  function setLocaleAll(nextLoc) {
+    locale = initI18n(nextLoc);
+    hud.setLocale(locale); panel?.setLocale?.(locale); topLcd?.setLocale?.(locale); kbd?.setLocale?.(locale); toolsModals.setLocale(locale); fxRack.setLocale(locale);
+    if (compareBtn) compareBtn.textContent = t('navbar.compare');
+    if (shell?.navBar) { shell.navBar.setLocale(locale); setNavMenus(); shell.navBar.setActiveValues?.({ ...(shell.navBar.options.activeValues || {}), setThemeFamily: activeFamily, switchLocale: locale }); }
+  }
+
+  const handleAction = (action, value) => {
+    if (action === 'undo') patchHistory?.undo();
+    else if (action === 'redo') patchHistory?.redo();
+    else if (action === 'initPatch') bridge.loadFactoryPreset(0);
+    else if (action === 'panic') bridge.allNotesOff();
+    else if (action === 'compare') compareCtrl.toggle(compareBtn);
+    else if (action === 'randomize') randomizeJv880Patch(bridge, displayBus);
+    else if (action === 'tabPartials') panel?.shell?.selectTab?.('partials', false);
+    else if (action === 'tabMod') panel?.shell?.selectTab?.('mod', false);
+    else if (action === 'tabFx') fxRack.toggle();
+    else if (action === 'openFxTopology') fxRack.openTopology();
+    else if (action === 'openUnifiedBankManager') openJv880UnifiedBankModal({ bridge, locale });
+    else if (action === 'openArpeggiator') toolsModals.openArpeggiator();
+    else if (action === 'openPianoRoll') toolsModals.openPianoRoll();
+    else if (action === 'openMpcPads') toolsModals.openMpcPads();
+    else if (action === 'openMidiEffects') toolsModals.openMidiEffects();
+    else if (action === 'openMidiMonitor') toolsModals.openMidiMonitor();
+    else if (action === 'diagnosticProbe') toolsModals.openDiagnosticProbe();
+    else if (action === 'audioMidiSettings') void toolsModals.openSettings();
+    else if (action === 'scanHardware') hud.el.querySelector('[data-el="hw-scan"]')?.click();
+    else if (action === 'togglePolarity') applyTheme(activeFamily, polarity === 'dark' ? 'light' : 'dark');
+    else if (action === 'setThemeFamily' && value) applyTheme(value, polarity);
+    else if (action === 'switchLocale' && value) setLocaleAll(value);
+    else if (action === 'toggleKeyboard') document.querySelector('#piano-keyboard .kbd-collapse-btn')?.click();
   };
 
-  let shell = null;
-  let kbd = null;
-  let kbdVisible = true;
+  const fm = getThemeFamily(activeFamily) || getThemeFamily('jv880');
   shell = createStandaloneSynthShell(rootEl, {
-    unitId: 'abdrjv880',
-    themeFamily: 'jv880',
-    initialTheme: polarity,
+    unitId: 'abdrjv880', themeFamily: activeFamily, initialTheme: polarity === 'light' ? fm.lightId : fm.darkId, initialPolarity: polarity, viewMode: 'unified',
     navBar: {
-      brand: 'ABDRJV880',
-      locale,
-      menus: buildJv880NavMenus(),
-      aboutDialog,
-      onAction: (action) => {
-        if (action === 'initPatch') bridge.loadFactoryPreset(0);
-        else if (action === 'panic') bridge.allNotesOff();
-        else if (action === 'openMidiMonitor') midiMon.open();
-        else if (action === 'openFxRack') fxRack.open();
-        else if (action === 'scanHardware') void openHardwareMidiModal({ contracts: [rolandJv880Contract], locale });
-        else if (action === 'toggleKeyboard') { kbdVisible = !kbdVisible; if (shell.keyboardEl) shell.keyboardEl.hidden = !kbdVisible; }
-      },
+      brand: { title: 'ABDRJV880', subtitle: 'ROLAND JV-880 / SR-JV80' }, brandPosition: 'tabs', locale, menus: buildJv880NavMenus(), rightSlot: hud.el, enableGlobalShortcuts: true,
+      activeValues: { setThemeFamily: activeFamily, switchLocale: locale },
+      aboutDialog: { appName: t('navbar.aboutTitle'), subtitle: t('navbar.aboutSubtitle'), version: '0.1.0', repo: 'ajabadia/ABDRJV880-', imageSrc: './assets/models/roland-jv880.webp' },
+      onAction: handleAction,
     },
+    onThemeChange: (id, pol) => { document.body?.setAttribute('data-theme', id); hud.setPolarity(pol); },
   });
+  applyTheme(activeFamily, polarity);
+  shell.bodyEl.classList.add('jv880-body', 'abd-theme-bg');
+  topLcd = mountTopLcdBar(shell.topStripEl, bridge, { onAction: handleAction, displayBus });
+  createNoticeService({ host: shell.topStripEl, t });
+  panel = createJv880EnginePanel(shell.bodyEl, bridge, { engineTypeId: 'jv880_synth', locale, showHeaderBar: false });
+  compareBtn = document.createElement('button'); compareBtn.type = 'button'; compareBtn.className = 'abd-engine-btn';
+  compareBtn.setAttribute('aria-pressed', 'false'); compareBtn.textContent = t('navbar.compare');
+  compareBtn.addEventListener('click', () => compareCtrl.toggle(compareBtn));
+  topLcd?.mountTelemetry({ compareBtn });
+  const fxHost = document.createElement('div'); fxHost.id = 'jv880-fx-rack-host';
+  shell.keyboardEl?.parentElement?.insertBefore(fxHost, shell.keyboardEl);
+  fxRack.mount(fxHost);
+  kbd = mountStandaloneKeyboard(shell.keyboardEl, bridge, { locale, onNoteInput: (n, down, v) => toolsModals.handleKeyboardNote(n, down, v) });
 
-  const panel = createJv880EnginePanel(shell.bodyEl, bridge, { engineTypeId: 'jv880_synth', locale, showHeaderBar: true });
-  const fxStrip = mountJv880FxStrip(shell.bodyEl, bridge, { locale, onParamInput: panel?.lcdApi?.onParamInput });
-  kbd = createKeyboard(shell.keyboardEl, {
-    octaves: 5,
-    startOctave: 2,
-    onNoteOn: (n, v) => { midiMon.log?.({ dir: 'INT', bytes: [0x90, n, Math.round(v * 127)] }); bridge.noteOn(n, v); },
-    onNoteOff: (n) => { midiMon.log?.({ dir: 'INT', bytes: [0x80, n, 0] }); bridge.noteOff(n); },
-    onPitchBend: (v) => bridge.setPitchBend?.(v),
-    onModWheel: (v) => bridge.setModWheel?.(v),
-    onSustain: (down) => bridge.setSustainPedal?.(down),
+  const unsubs = [
+    bridge.onStateChange?.(() => { topLcd?.sync(); fxRack.sync(); }),
+    bridge.onAudioStatus?.((st, d) => hud.setAudioStatus(st, d)),
+    bridge.onMidiActivity?.((m) => hud.midiLed?.pulse(m)),
+    bridge.onTelemetry?.((tel) => {
+      hud.voicesPill.setValue(`${tel.activeVoices ?? 0}/16`);
+      pendingPeaks = [tel.peakL ?? 0, tel.peakR ?? 0];
+      if (!rafId && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(() => { rafId = 0; if (pendingPeaks) hud.vuMeter.setLevels(pendingPeaks[0], pendingPeaks[1]); });
+    }),
+  ];
+  shell.registerCleanup(() => {
+    if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    unsubs.forEach((u) => u?.()); fxRack.destroy(); toolsModals.destroy(); patchHistory.destroy(); topLcd?.destroy?.(); panel?.destroy?.(); kbd?.destroy?.(); hud.destroy(); themeMgr.destroy(); displayBus.destroy();
+    if (!options.bridge) bridge.destroy?.();
   });
-
-  shell.registerCleanup(() => { fxRack.destroy?.(); midiMon.destroy?.(); fxStrip?.destroy?.(); panel?.destroy?.(); kbd?.destroy?.(); themeMgr.destroy(); bridge.destroy?.(); });
   document.body?.classList.add('is-ready');
   return { shell, panel, bridge, kbd, destroy: () => shell.destroy() };
 }

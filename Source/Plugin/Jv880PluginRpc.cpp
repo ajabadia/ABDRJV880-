@@ -1,26 +1,16 @@
 #include "Jv880PluginAdapter.h"
 
-#include <cstdlib>
+#include <choc/text/choc_JSON.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <locale>
 #include <sstream>
+#include <string>
 
 namespace abd::jv880::plugin
 {
-
-namespace
-{
-int parsePresetIndexArg(std::string_view argsJson) noexcept
-{
-    const auto pos = argsJson.find("index");
-    if (pos != std::string_view::npos)
-    {
-        const auto colon = argsJson.find(':', pos);
-        if (colon != std::string_view::npos)
-            return std::atoi(std::string(argsJson.substr(colon + 1)).c_str());
-    }
-    return std::atoi(std::string(argsJson).c_str());
-}
-} // namespace
 
 std::string Abdrjv880PluginEngine::getTelemetryJson() const
 {
@@ -28,47 +18,92 @@ std::string Abdrjv880PluginEngine::getTelemetryJson() const
     os.imbue(std::locale::classic());
     os << "{\"peakL\":" << peakL_.load(std::memory_order_relaxed)
        << ",\"peakR\":" << peakR_.load(std::memory_order_relaxed)
+       << ",\"activeVoices\":" << activeVoices_.load(std::memory_order_relaxed)
        << ",\"bankMounted\":" << (isBankMounted() ? "true" : "false")
-       << ",\"waveCount\":" << mountedWaveCount() << "}";
+       << ",\"waveCount\":" << mountedWaveCount()
+       << ",\"presetName\":" << choc::json::getEscapedQuotedString(getCurrentPresetName() ? getCurrentPresetName() : "A.Piano 1")
+       << '}';
     return os.str();
 }
 
 std::string Abdrjv880PluginEngine::handleCustomBridgeCall(std::string_view method, std::string_view argsJson)
 {
-    if (method == "getState") return serializeStateJson();
+    choc::value::Value args;
+    bool parsed = false;
+    try { if (!argsJson.empty()) { args = choc::json::parse(argsJson); parsed = true; } } catch (...) { parsed = false; }
+
+    if (method == "getState" || method == "getStateJson" || method == "getSynthState" || method == "getEngineStateJson")
+        return serializeStateJson();
     if (method == "getTelemetry") return getTelemetryJson();
-    if (method == "listFactoryPresets")
+    if (method == "listFactoryPresets" || method == "getFactoryPresetMeta")
     {
-        std::ostringstream os;
-        os << "[";
+        std::ostringstream os; os << '[';
         const int n = getFactoryPresetCount();
         for (int i = 0; i < n; ++i)
         {
             if (i > 0) os << ',';
-            os << '"' << getFactoryPresetName(i) << '"';
+            const auto name = choc::json::getEscapedQuotedString(getFactoryPresetName(i) ? getFactoryPresetName(i) : "");
+            if (method == "getFactoryPresetMeta") os << "{\"index\":" << i << ",\"name\":" << name << ",\"category\":" << getFactoryPresetCategory(i) << '}';
+            else os << name;
         }
-        os << "]";
+        os << ']';
         return os.str();
     }
     if (method == "loadFactoryPreset")
     {
-        const int idx = parsePresetIndexArg(argsJson);
-        return loadFactoryPreset(idx) ? "{\"ok\":true}" : "{\"ok\":false}";
+        const int idx = parsed && args.isObject() ? static_cast<int>(args["index"].getWithDefault<double>(0)) : std::atoi(std::string(argsJson).c_str());
+        return loadFactoryPreset(idx) ? serializeStateJson() : "{\"ok\":false}";
     }
-    if (method == "mountBankFromFile")
-        return mountBankFromFile(std::string(argsJson)) ? "{\"ok\":true}" : "{\"ok\":false}";
-    if (method == "bootstrapWorkspace")
-        return bootstrapWorkspaceAndMountBank() ? "{\"ok\":true}" : "{\"ok\":false}";
-    if (method == "setEngineStateJson")
-        return deserializeStateJson(argsJson) ? "{\"ok\":true}" : "{\"ok\":false}";
-    if (method == "setPresetName")
-        return "{\"ok\":true}";
-    if (method == "ensureWaveBankLoaded")
-        return isBankMounted() ? "{\"ok\":true}" : (bootstrapWorkspaceAndMountBank() ? "{\"ok\":true}" : "{\"ok\":false}");
+    if ((method == "setStateJson" || method == "setEngineStateJson"))
+    {
+        const std::string raw = (parsed && args.isObject() && args.hasObjectMember("stateJson")) ? args["stateJson"].getWithDefault<std::string>("") : std::string(argsJson);
+        return deserializeStateJson(raw) ? "{\"ok\":true}" : "{\"ok\":false}";
+    }
+    if ((method == "setParamByKey" || method == "setEngineParamByKey") && parsed && args.isObject())
+        return setParamByKey(args["key"].getWithDefault<std::string>(""), static_cast<float>(args["value"].getWithDefault<double>(0.0))) ? "{\"ok\":true}" : "{\"ok\":false}";
+    if (method == "getParamByKey" && parsed && args.isObject())
+    {
+        float v = 0.0f;
+        if (!getParamByKey(args["key"].getWithDefault<std::string>(""), v)) return "{\"ok\":false}";
+        std::ostringstream os; os.imbue(std::locale::classic()); os << "{\"ok\":true,\"value\":" << v << '}';
+        return os.str();
+    }
+    if (method == "noteOn" && parsed && args.isObject())
+    { noteOn(static_cast<int>(args["note"].getWithDefault<double>(60)), static_cast<float>(args["velocity"].getWithDefault<double>(0.85))); return "{\"ok\":true}"; }
+    if (method == "noteOff" && parsed && args.isObject())
+    { noteOff(static_cast<int>(args["note"].getWithDefault<double>(60))); return "{\"ok\":true}"; }
     if (method == "auditionNote")
     {
-        const int n = parsePresetIndexArg(argsJson);
-        noteOn(n > 0 ? n : 60, 0.85f, 0.0f);
+        const int n = parsed && args.isObject() ? static_cast<int>(args["note"].getWithDefault<double>(60)) : 60;
+        const float vel = parsed && args.isObject() ? static_cast<float>(args["velocity"].getWithDefault<double>(0.85)) : 0.85f;
+        noteOn(n, vel); return "{\"ok\":true}";
+    }
+    if (method == "handleRawMidi" && parsed && args.isObject() && args["bytes"].isArray())
+    {
+        std::array<std::uint8_t, 8> buf {}; std::size_t len = 0;
+        const auto& arr = args["bytes"];
+        for (std::uint32_t i = 0; i < arr.size() && i < buf.size(); ++i) buf[len++] = static_cast<std::uint8_t>(arr[i].getWithDefault<int>(0) & 0xFF);
+        if (len > 0) handleRawMidi(buf.data(), len);
+        return "{\"ok\":true}";
+    }
+    if (method == "setPresetName" && parsed && args.isObject())
+    {
+        std::lock_guard<std::mutex> lk(engineMutex_);
+        engine_.setCurrentPresetName(args["name"].getWithDefault<std::string>("").c_str());
+        return "{\"ok\":true}";
+    }
+    if (method == "mountBankFromFile")
+    {
+        const std::string fp = (parsed && args.isObject()) ? args["filePath"].getWithDefault<std::string>("") : std::string(argsJson);
+        return mountBankFromFile(fp) ? "{\"ok\":true}" : "{\"ok\":false}";
+    }
+    if (method == "bootstrapWorkspace") return bootstrapWorkspaceAndMountBank() ? "{\"ok\":true}" : "{\"ok\":false}";
+    if (method == "ensureWaveBankLoaded") return isBankMounted() ? "{\"ok\":true}" : (bootstrapWorkspaceAndMountBank() ? "{\"ok\":true}" : "{\"ok\":false}");
+    if (method == "setDiagnosticProbe" && parsed && args.isObject())
+    {
+        probe_.setInjectionPoint(args["enabled"].getWithDefault<int>(0) != 0 ? 1 : 0);
+        probe_.setFrequencyHz(static_cast<float>(args["freqHz"].getWithDefault<double>(440.0)));
+        probe_.setLevel(static_cast<float>(args["level"].getWithDefault<double>(0.25)));
         return "{\"ok\":true}";
     }
     if (method == "allNotesOff") { allNotesOff(); return "{\"ok\":true}"; }

@@ -19,6 +19,8 @@ void Abdrjv880PluginEngine::drainUiQueueLocked() noexcept
             case UiCommand::Type::AllNotesOff: engine_.allNotesOff(); break;
             case UiCommand::Type::Sustain:     engine_.setSustainPedal(cmd.a != 0); break;
             case UiCommand::Type::LoadPreset:  (void)loadFactoryPresetLocked(cmd.a); break;
+            case UiCommand::Type::PitchBend:   liveTransport_.pitchBendSemitones = cmd.b; engine_.setTransportContext(liveTransport_); break;
+            case UiCommand::Type::ModWheel:    liveTransport_.modWheel01 = std::clamp(cmd.b, 0.0f, 1.0f); engine_.setTransportContext(liveTransport_); break;
         }
     }
 }
@@ -56,8 +58,36 @@ void Abdrjv880PluginEngine::setSustainPedal(bool down) noexcept
 void Abdrjv880PluginEngine::handleRawMidi(const std::uint8_t* data, std::size_t size) noexcept
 {
     if (!data || size == 0) return;
-    std::lock_guard<std::mutex> lk(engineMutex_);
     const std::uint8_t status = data[0] & 0xF0u;
+    std::unique_lock<std::mutex> lk(engineMutex_, std::try_to_lock);
+    if (!lk.owns_lock())
+    {
+        if (status == 0x90u && size >= 3)
+        {
+            const int n = data[1] & 0x7Fu, v = data[2] & 0x7Fu;
+            if (v > 0) (void)uiQueue_.push({ UiCommand::Type::NoteOn, n, static_cast<float>(v) / 127.0f, 0.0f });
+            else (void)uiQueue_.push({ UiCommand::Type::NoteOff, n, 0.0f, 0.0f });
+        }
+        else if (status == 0x80u && size >= 2) (void)uiQueue_.push({ UiCommand::Type::NoteOff, static_cast<int>(data[1] & 0x7Fu), 0.0f, 0.0f });
+        else if (status == 0xB0u && size >= 3)
+        {
+            const int cc = data[1] & 0x7Fu, val = data[2] & 0x7Fu;
+            if (cc == 64) (void)uiQueue_.push({ UiCommand::Type::Sustain, val >= 64 ? 1 : 0, 0.0f, 0.0f });
+            else if (cc == 1) (void)uiQueue_.push({ UiCommand::Type::ModWheel, 0, static_cast<float>(val) / 127.0f, 0.0f });
+            else if (cc == 120 || cc == 123) (void)uiQueue_.push({ UiCommand::Type::AllNotesOff, 0, 0.0f, 0.0f });
+        }
+        else if (status == 0xE0u && size >= 3)
+        {
+            const int raw14 = (data[1] & 0x7Fu) | ((data[2] & 0x7Fu) << 7);
+            (void)uiQueue_.push({ UiCommand::Type::PitchBend, 0, (static_cast<float>(raw14 - 8192) / 8192.0f) * 2.0f, 0.0f });
+        }
+        else if (status == 0xC0u && size >= 2)
+        {
+            const int prog = data[1] & 0x7Fu;
+            if (prog < getFactoryPresetCount()) pendingProgramChange_.store(prog, std::memory_order_relaxed);
+        }
+        return;
+    }
     if (status == 0x90u && size >= 3)
     {
         const int n = data[1] & 0x7Fu, v = data[2] & 0x7Fu;
@@ -122,15 +152,29 @@ bool Abdrjv880PluginEngine::renderBlock(float* outL, float* outR, int numSamples
         }
     }
 
+    if (probe_.isEnabled())
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float s = probe_.nextSample();
+            outL[i] += s;
+            outR[i] += s;
+        }
+    }
+
     float pL = 0.0f, pR = 0.0f;
     for (int i = 0; i < numSamples; ++i)
     {
-        if (!std::isfinite(outL[i])) outL[i] = 0.0f;
-        if (!std::isfinite(outR[i])) outR[i] = 0.0f;
-        pL = std::max(pL, std::abs(outL[i])); pR = std::max(pR, std::abs(outR[i]));
+        float l = (std::isfinite(outL[i]) && std::abs(outL[i]) <= 16.0f) ? outL[i] : 0.0f;
+        float r = (std::isfinite(outR[i]) && std::abs(outR[i]) <= 16.0f) ? outR[i] : 0.0f;
+        if (std::abs(l) < 1.0e-30f) l = 0.0f;
+        if (std::abs(r) < 1.0e-30f) r = 0.0f;
+        outL[i] = l; outR[i] = r;
+        pL = std::max(pL, std::abs(l)); pR = std::max(pR, std::abs(r));
     }
+    activeVoices_.store(voicePool_.getActiveVoiceCount(), std::memory_order_relaxed);
     peakL_.store(pL, std::memory_order_relaxed); peakR_.store(pR, std::memory_order_relaxed);
-    return active || pL > 1e-6f || pR > 1e-6f;
+    return active || probe_.isEnabled() || pL > 1e-6f || pR > 1e-6f;
 }
 
 } // namespace abd::jv880::plugin

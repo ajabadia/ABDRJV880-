@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DiagnosticProbe/DiagnosticSignalProbe.h"
 #include "DspCore/Dac32kStage.h"
 #include "DspEffects/DspRolandJvReverb.h"
 #include "DspEffects/DspRolandJvChorus.h"
@@ -16,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace abd::jv880::plugin
 {
@@ -24,12 +26,13 @@ struct ParamSpec { std::uint32_t idx; const char* id; const char* name; const ch
 
 struct UiCommand
 {
-    enum class Type : std::uint8_t { NoteOn, NoteOff, AllNotesOff, Sustain, LoadPreset };
+    enum class Type : std::uint8_t { NoteOn, NoteOff, AllNotesOff, Sustain, LoadPreset, PitchBend, ModWheel };
     Type type { Type::AllNotesOff };
     int a { 0 };
     float b { 0.0f };
     float c { 0.0f };
 };
+static_assert(std::is_trivially_copyable_v<UiCommand>, "UiCommand must be trivially copyable");
 
 class Abdrjv880PluginEngine final : public abd::plugin::IPluginEngine
 {
@@ -104,6 +107,7 @@ private:
     abd::dsp::Dac32kStage dac32k_ {};
     abd::dsp::DspRolandJvChorus chorus_ {};
     abd::dsp::DspRolandJvReverb reverb_ {};
+    abd::synth::DiagnosticSignalProbe probe_ {};
     std::array<abd::plugin::ParamDescriptor, kParamCount> descriptors_ {};
     abd::engines::EngineTransportContext liveTransport_ {};
 
@@ -111,6 +115,7 @@ private:
     std::atomic<bool> bankMounted_ { false };
     std::atomic<std::size_t> mountedWaveCount_ { 0u };
     std::atomic<int> pendingProgramChange_ { -1 };
+    std::atomic<int> activeVoices_ { 0 };
     std::atomic<float> peakL_ { 0.0f }, peakR_ { 0.0f };
     float fxChorusOn_ { 1.0f }, fxChorusMode_ { 0.0f }, fxChorusRate_ { 0.35f }, fxChorusDepth_ { 0.40f }, fxChorusMix_ { 0.28f };
     float fxRevOn_ { 1.0f }, fxRevProg_ { 4.0f }, fxRevMix_ { 0.30f }, dac32kOn_ { 1.0f };
