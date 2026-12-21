@@ -93,7 +93,7 @@ export function createJv880ToolsController(bridge, hooks = {}) {
       document.body.appendChild(probeDlg); probeDlg.showModal?.();
     },
     openSettings,
-    handleKeyboardNote: (n, down, vel) => (down ? arpEngine.noteOn(n, vel) : arpEngine.noteOff(n)),
+    handleKeyboardNote: (n, down) => arpEngine.handleNote(n, down),
     setLocale: (loc) => { arpModal?.setLocale?.(loc); pr?.setLocale?.(loc); padModal?.setLocale?.(loc); midiModal?.setLocale?.(loc); midiMon?.setLocale?.(loc); },
     destroy: () => { stopPlayback(); arpEngine.destroy?.(); midiFx.destroy?.(); arpModal?.destroy?.(); pr?.destroy?.(); padModal?.destroy?.(); midiModal?.destroy?.(); midiMon?.destroy?.(); settingsModal?.destroy?.(); probeDlg?.remove(); },
   };
