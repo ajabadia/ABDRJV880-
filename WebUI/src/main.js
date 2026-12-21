@@ -1,5 +1,5 @@
 import '@abdsynths/midi-keyb/keyboard.css';
-import '@abdsynths/shared/styles/core';
+import '@abdsynths/shared/styles';
 import './styles/jv880-standalone.css';
 
 import {
