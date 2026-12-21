@@ -108,6 +108,28 @@ export function createJv880Bridge() {
       if (isNative) void rpc('handleRawMidi', { bytes: [0xb0, 64, cc] }); else wasm?.post({ type: 'RAW_MIDI', bytes: [0xb0, 64, cc] });
     },
     onStateChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+    rpc,
+    setPresetName: (name) => {
+      presetName = String(name || 'Patch');
+      if (isNative) void rpc('setPresetName', { name: presetName });
+      emit();
+    },
+    setEngineStateJson: (jsonText) => {
+      const str = typeof jsonText === 'string' ? jsonText : JSON.stringify(jsonText);
+      applyJson(str);
+      if (isNative) void rpc('setEngineStateJson', str);
+      else if (wasm) wasm.post({ type: 'SET_STATE_JSON', stateJson: str });
+    },
+    auditionNote: (note = 60, vel = 0.85, durationMs = 220) => {
+      const n = Math.max(0, Math.min(127, Number(note) | 0));
+      const v = Math.max(0.01, Math.min(1, Number(vel) || 0.85));
+      if (isNative) void rpc('auditionNote', { note: n, velocity: v });
+      else if (wasm) {
+        const fire = () => { wasm.post({ type: 'NOTE_ON', note: n, velocity: v }); setTimeout(() => wasm.post({ type: 'NOTE_OFF', note: n }), Math.max(60, Number(durationMs) || 220)); };
+        if (!wasm.isReady) void wasm.initAudio().then(fire); else fire();
+      }
+    },
+    ensureWaveBankLoaded: async (bankId) => (isNative ? rpc('ensureWaveBankLoaded', { bankId }) : true),
     destroy: () => { listeners.clear(); wasm?.destroy?.(); },
   };
 }

@@ -1,5 +1,10 @@
 # Changelog — ABDRJV880
 
+## [0.1.1] - 2026-12-21
+### Changed
+- **DSP & RT Audio**: Replaced `DspRolandBossReverb` with canonical `DspRolandJvReverb`, added lock-free `SpscQueue<UiCommand, 256>` in `Jv880PluginAudio.cpp`, implemented `getTailSamples()`, and enabled multi-bank `SR-JV80` wave mounting in `Jv880PluginBootstrap.cpp`.
+- **WebUI & Banks**: Deployed 36 curated `.syx` banks + `index.json` to `WebUI/public/banks/jv880/` and `WORKING FOLDER`, configured `/banks` dev middleware and bundle copy in `vite.config.js`, and wired canonical `StandaloneSynthShell`, `ensureWorkspaceGate`, `MultiBusFxRackModal`, `openHardwareMidiModal`, and full `jv880Bridge.js` RPCs.
+
 ## [0.1.0] - 2026-12-21
 ### Added
 - **DSP Engine (`jv880_synth`)**: C++20 `Abdrjv880PluginEngine` (`0% JUCE`, `PluginWrapper`) wrapping `ABDShared::StructuredRomplerEngine::configureAsJv880()` with 64 factory presets, 25 parameters, `DspRolandJvChorus`, `DspRolandBossReverb`, and `Dac32kStage` (`dac32k.enabled`).

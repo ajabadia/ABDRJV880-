@@ -74,8 +74,14 @@ void Abdrjv880PluginEngine::reset() noexcept
 void Abdrjv880PluginEngine::applyFxParamsLocked() noexcept
 {
     chorus_.setParameters(static_cast<int>(std::clamp(fxChorusMode_, 0.0f, 7.0f)), fxChorusRate_, fxChorusDepth_, 0.25f, fxChorusOn_ >= 0.5f ? fxChorusMix_ : 0.0f);
-    reverb_.setParameters(static_cast<int>(std::clamp(fxRevProg_, 0.0f, 7.0f)), 80, fxRevOn_ >= 0.5f ? static_cast<int>(std::clamp(fxRevMix_, 0.0f, 1.0f) * 100.0f) : 0);
+    reverb_.setParameters(static_cast<int>(std::clamp(fxRevProg_, 0.0f, 7.0f)), 0.72f, fxRevOn_ >= 0.5f ? std::clamp(fxRevMix_, 0.0f, 1.0f) : 0.0f);
     dac32k_.setEnabled(dac32kOn_ >= 0.5f);
+}
+
+std::uint32_t Abdrjv880PluginEngine::getTailSamples() const noexcept
+{
+    const double sec = (fxRevOn_ >= 0.5f && fxRevMix_ > 0.001f) ? 4.5 : 0.5;
+    return static_cast<std::uint32_t>(std::lround(sampleRate_ * sec));
 }
 
 bool Abdrjv880PluginEngine::loadFactoryPresetLocked(int index) noexcept

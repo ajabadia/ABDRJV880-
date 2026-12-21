@@ -7,6 +7,22 @@
 namespace abd::jv880::plugin
 {
 
+void Abdrjv880PluginEngine::drainUiQueueLocked() noexcept
+{
+    UiCommand cmd {};
+    while (uiQueue_.pop(cmd))
+    {
+        switch (cmd.type)
+        {
+            case UiCommand::Type::NoteOn:      engine_.noteOn(cmd.a, cmd.b, cmd.c); break;
+            case UiCommand::Type::NoteOff:     engine_.noteOff(cmd.a); break;
+            case UiCommand::Type::AllNotesOff: engine_.allNotesOff(); break;
+            case UiCommand::Type::Sustain:     engine_.setSustainPedal(cmd.a != 0); break;
+            case UiCommand::Type::LoadPreset:  (void)loadFactoryPresetLocked(cmd.a); break;
+        }
+    }
+}
+
 void Abdrjv880PluginEngine::applyPendingProgramChangeLocked() noexcept
 {
     const int pc = pendingProgramChange_.exchange(-1, std::memory_order_relaxed);
@@ -14,16 +30,28 @@ void Abdrjv880PluginEngine::applyPendingProgramChangeLocked() noexcept
 }
 
 void Abdrjv880PluginEngine::noteOn(int midiNote, float velocity01, float accent01) noexcept
-{ std::lock_guard<std::mutex> lk(engineMutex_); engine_.noteOn(std::clamp(midiNote, 0, 127), std::clamp(velocity01, 0.0f, 1.0f), accent01); }
+{
+    UiCommand cmd { UiCommand::Type::NoteOn, std::clamp(midiNote, 0, 127), std::clamp(velocity01, 0.0f, 1.0f), accent01 };
+    if (!uiQueue_.push(cmd)) { std::lock_guard<std::mutex> lk(engineMutex_); engine_.noteOn(cmd.a, cmd.b, cmd.c); }
+}
 
 void Abdrjv880PluginEngine::noteOff(int midiNote) noexcept
-{ std::lock_guard<std::mutex> lk(engineMutex_); engine_.noteOff(std::clamp(midiNote, 0, 127)); }
+{
+    UiCommand cmd { UiCommand::Type::NoteOff, std::clamp(midiNote, 0, 127), 0.0f, 0.0f };
+    if (!uiQueue_.push(cmd)) { std::lock_guard<std::mutex> lk(engineMutex_); engine_.noteOff(cmd.a); }
+}
 
 void Abdrjv880PluginEngine::allNotesOff() noexcept
-{ std::lock_guard<std::mutex> lk(engineMutex_); engine_.allNotesOff(); }
+{
+    UiCommand cmd { UiCommand::Type::AllNotesOff, 0, 0.0f, 0.0f };
+    if (!uiQueue_.push(cmd)) { std::lock_guard<std::mutex> lk(engineMutex_); engine_.allNotesOff(); }
+}
 
 void Abdrjv880PluginEngine::setSustainPedal(bool down) noexcept
-{ std::lock_guard<std::mutex> lk(engineMutex_); engine_.setSustainPedal(down); }
+{
+    UiCommand cmd { UiCommand::Type::Sustain, down ? 1 : 0, 0.0f, 0.0f };
+    if (!uiQueue_.push(cmd)) { std::lock_guard<std::mutex> lk(engineMutex_); engine_.setSustainPedal(down); }
+}
 
 void Abdrjv880PluginEngine::handleRawMidi(const std::uint8_t* data, std::size_t size) noexcept
 {
@@ -69,6 +97,7 @@ bool Abdrjv880PluginEngine::renderBlock(float* outL, float* outR, int numSamples
     std::unique_lock<std::mutex> lk(engineMutex_, std::try_to_lock);
     if (!lk.owns_lock()) return false;
 
+    drainUiQueueLocked();
     applyPendingProgramChangeLocked();
     const bool active = engine_.renderBlock(outL, outR, numSamples);
     dac32k_.processStereo(outL, outR, numSamples);
@@ -83,7 +112,15 @@ bool Abdrjv880PluginEngine::renderBlock(float* outL, float* outR, int numSamples
         }
     }
     if (fxRevOn_ >= 0.5f && fxRevMix_ > 0.001f)
-        for (int i = 0; i < numSamples; ++i) reverb_.processStereo(outL[i], outR[i], outL[i], outR[i]);
+    {
+        float rL[64], rR[64];
+        for (int off = 0; off < numSamples; off += 64)
+        {
+            const int n = std::min(64, numSamples - off);
+            reverb_.process(outL + off, outR + off, rL, rR, n);
+            for (int i = 0; i < n; ++i) { outL[off + i] += rL[i]; outR[off + i] += rR[i]; }
+        }
+    }
 
     float pL = 0.0f, pR = 0.0f;
     for (int i = 0; i < numSamples; ++i)

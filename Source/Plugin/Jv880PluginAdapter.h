@@ -1,9 +1,10 @@
 #pragma once
 
 #include "DspCore/Dac32kStage.h"
-#include "DspEffects/DspRolandBossReverb.h"
+#include "DspEffects/DspRolandJvReverb.h"
 #include "DspEffects/DspRolandJvChorus.h"
 #include "PluginWrapper/IPluginEngine.h"
+#include "PluginWrapper/SpscQueue.h"
 #include "SynthEngines/StructuredRompler/RomplerBankIndex.h"
 #include "SynthEngines/StructuredRompler/RomplerVoicePool.h"
 #include "SynthEngines/StructuredRompler/RomplerWavePool.h"
@@ -20,6 +21,15 @@ namespace abd::jv880::plugin
 {
 
 struct ParamSpec { std::uint32_t idx; const char* id; const char* name; const char* grp; float lo, hi, def; bool step; bool flag; };
+
+struct UiCommand
+{
+    enum class Type : std::uint8_t { NoteOn, NoteOff, AllNotesOff, Sustain, LoadPreset };
+    Type type { Type::AllNotesOff };
+    int a { 0 };
+    float b { 0.0f };
+    float c { 0.0f };
+};
 
 class Abdrjv880PluginEngine final : public abd::plugin::IPluginEngine
 {
@@ -68,29 +78,32 @@ public:
     void setParamByIndex(std::uint32_t i, float plainValue) noexcept override;
     [[nodiscard]] float getParamByIndex(std::uint32_t i) const noexcept override;
     void handleRawMidi(const std::uint8_t* data, std::size_t size) noexcept override;
+    [[nodiscard]] std::uint32_t getTailSamples() const noexcept override;
     bool mountBankMemory(const void* data, std::size_t sizeBytes) override { return mountBankFromMemory(data, sizeBytes); }
     [[nodiscard]] std::string getTelemetryJson() const override;
     std::string handleCustomBridgeCall(std::string_view method, std::string_view argsJson) override;
 
-    bool mountBankFromFile(const std::string& filePath);
-    bool mountBankFromMemory(const void* data, std::size_t sizeBytes);
+    bool mountBankFromFile(const std::string& filePath, const std::string& bankId = "roland_jv880", bool append = false);
+    bool mountBankFromMemory(const void* data, std::size_t sizeBytes, const std::string& bankId = "roland_jv880", bool append = false);
     bool bootstrapWorkspaceAndMountBank();
     [[nodiscard]] bool isBankMounted() const noexcept { return bankMounted_.load(std::memory_order_relaxed); }
     [[nodiscard]] std::size_t mountedWaveCount() const noexcept { return mountedWaveCount_.load(std::memory_order_relaxed); }
 
 private:
     bool loadFactoryPresetLocked(int index) noexcept;
+    void drainUiQueueLocked() noexcept;
     void applyPendingProgramChangeLocked() noexcept;
     void applyFxParamsLocked() noexcept;
 
     mutable std::mutex engineMutex_;
+    abd::plugin::SpscQueue<UiCommand, 256> uiQueue_ {};
     abd::rompler::RomplerVoicePool voicePool_ {};
     abd::rompler::RomplerWavePool wavePool_ {};
     abd::rompler::StructuredRomplerEngine engine_ {};
     abd::rompler::RomplerBankIndex bankIndex_ {};
     abd::dsp::Dac32kStage dac32k_ {};
     abd::dsp::DspRolandJvChorus chorus_ {};
-    abd::dsp::DspRolandBossReverb reverb_ {};
+    abd::dsp::DspRolandJvReverb reverb_ {};
     std::array<abd::plugin::ParamDescriptor, kParamCount> descriptors_ {};
     abd::engines::EngineTransportContext liveTransport_ {};
 

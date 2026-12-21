@@ -41,8 +41,14 @@ describe('ABDRJV880 Suite Compliance', () => {
     }
   });
 
-  it('includes boot splash and MidiMonitorModal', () => {
+  it('includes boot splash, MidiMonitorModal, MultiBusFxRackModal, WorkspaceGate and 36 syx banks', () => {
     expect(fs.readFileSync(path.join(ROOT, 'WebUI/index.html'), 'utf8')).toContain('abd-boot-splash');
-    expect(fs.readFileSync(path.join(ROOT, 'WebUI/src/main.js'), 'utf8')).toContain('MidiMonitorModal');
+    const mainTxt = fs.readFileSync(path.join(ROOT, 'WebUI/src/main.js'), 'utf8');
+    expect(mainTxt).toContain('MidiMonitorModal');
+    expect(mainTxt).toContain('MultiBusFxRackModal');
+    expect(mainTxt).toContain('ensureWorkspaceGate');
+    const syxDir = path.join(ROOT, 'WebUI/public/banks/jv880');
+    expect(fs.existsSync(path.join(syxDir, 'index.json'))).toBe(true);
+    expect(fs.readdirSync(syxDir).filter((n) => n.toLowerCase().endsWith('.syx')).length).toBeGreaterThanOrEqual(36);
   });
 });

@@ -57,6 +57,20 @@ std::string Abdrjv880PluginEngine::handleCustomBridgeCall(std::string_view metho
     }
     if (method == "mountBankFromFile")
         return mountBankFromFile(std::string(argsJson)) ? "{\"ok\":true}" : "{\"ok\":false}";
+    if (method == "bootstrapWorkspace")
+        return bootstrapWorkspaceAndMountBank() ? "{\"ok\":true}" : "{\"ok\":false}";
+    if (method == "setEngineStateJson")
+        return deserializeStateJson(argsJson) ? "{\"ok\":true}" : "{\"ok\":false}";
+    if (method == "setPresetName")
+        return "{\"ok\":true}";
+    if (method == "ensureWaveBankLoaded")
+        return isBankMounted() ? "{\"ok\":true}" : (bootstrapWorkspaceAndMountBank() ? "{\"ok\":true}" : "{\"ok\":false}");
+    if (method == "auditionNote")
+    {
+        const int n = parsePresetIndexArg(argsJson);
+        noteOn(n > 0 ? n : 60, 0.85f, 0.0f);
+        return "{\"ok\":true}";
+    }
     if (method == "allNotesOff") { allNotesOff(); return "{\"ok\":true}"; }
     return "{\"ok\":false}";
 }

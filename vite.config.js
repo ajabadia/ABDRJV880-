@@ -3,8 +3,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 function copyStaticAssetsPlugin() {
+  const copyDir = (srcDir, dstDir) => {
+    if (!fs.existsSync(srcDir)) return;
+    fs.mkdirSync(dstDir, { recursive: true });
+    for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+      const s = path.join(srcDir, entry.name);
+      const d = path.join(dstDir, entry.name);
+      if (entry.isDirectory()) copyDir(s, d);
+      else fs.copyFileSync(s, d);
+    }
+  };
   return {
     name: 'abdrjv880-copy-static',
+    configureServer(server) {
+      server.middlewares.use('/banks', (req, res, next) => {
+        const rel = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '');
+        const candidates = [path.resolve(__dirname, 'WebUI/public/banks', rel), path.resolve(__dirname, rel)];
+        const hit = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).isFile());
+        if (!hit) return next();
+        res.setHeader('Content-Type', hit.endsWith('.json') ? 'application/json' : 'application/octet-stream');
+        fs.createReadStream(hit).pipe(res);
+      });
+    },
     closeBundle() {
       const distDir = path.resolve(__dirname, 'WebUI/dist');
       const copyFile = (src, rel) => {
@@ -17,6 +37,7 @@ function copyStaticAssetsPlugin() {
       copyFile(path.resolve(__dirname, 'WebUI/src/wasm/abdrjv880_dsp.wasm'), 'wasm/abdrjv880_dsp.wasm');
       copyFile(path.resolve(__dirname, 'WebUI/src/wasm/jv880Worklet.js'), 'wasm/jv880Worklet.js');
       copyFile(path.resolve(__dirname, 'Roland_JV880.abdbank'), 'banks/Roland_JV880.abdbank');
+      copyDir(path.resolve(__dirname, 'WebUI/public/banks/jv880'), path.join(distDir, 'banks/jv880'));
     },
   };
 }
