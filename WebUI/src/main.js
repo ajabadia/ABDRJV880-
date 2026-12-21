@@ -112,7 +112,7 @@ export async function mountStandaloneJv880(rootEl, options = {}) {
   shell.bodyEl.classList.add('jv880-body', 'abd-theme-bg');
   topLcd = mountTopLcdBar(shell.topStripEl, bridge, { onAction: handleAction, displayBus });
   createNoticeService({ host: shell.topStripEl, t });
-  panel = createJv880EnginePanel(shell.bodyEl, bridge, { engineTypeId: 'jv880_synth', locale, showHeaderBar: false });
+  panel = createJv880EnginePanel(shell.bodyEl, bridge, { engineTypeId: 'jv880_synth', locale, showHeaderBar: false, showPresetsTab: false });
   compareBtn = document.createElement('button'); compareBtn.type = 'button'; compareBtn.className = 'abd-engine-btn';
   compareBtn.setAttribute('aria-pressed', 'false'); compareBtn.textContent = t('navbar.compare');
   compareBtn.addEventListener('click', () => compareCtrl.toggle(compareBtn));
