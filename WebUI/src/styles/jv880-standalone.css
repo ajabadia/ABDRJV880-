@@ -1,0 +1,3 @@
+/* ABDRJV880 Standalone Layout — 100% tokenized, 0 #hex/rgb/hsl color literals */
+html, body, #app { height: 100%; margin: 0; padding: 0; overflow: hidden; background: var(--color-bg-base); color: var(--color-text-main); }
+.jv880-fx-strip { margin-top: 8px; }

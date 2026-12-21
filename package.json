@@ -1,0 +1,19 @@
+{
+  "name": "@abdsynths/abdrjv880",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5364",
+    "build": "vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@abdsynths/midi-keyb": "workspace:*",
+    "@abdsynths/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0",
+    "vitest": "^1.6.0"
+  }
+}

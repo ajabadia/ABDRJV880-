@@ -1,0 +1,107 @@
+#pragma once
+
+#include "DspCore/Dac32kStage.h"
+#include "DspEffects/DspRolandBossReverb.h"
+#include "DspEffects/DspRolandJvChorus.h"
+#include "PluginWrapper/IPluginEngine.h"
+#include "SynthEngines/StructuredRompler/RomplerBankIndex.h"
+#include "SynthEngines/StructuredRompler/RomplerVoicePool.h"
+#include "SynthEngines/StructuredRompler/RomplerWavePool.h"
+#include "SynthEngines/StructuredRompler/StructuredRomplerEngine.h"
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <string_view>
+
+namespace abd::jv880::plugin
+{
+
+struct ParamSpec { std::uint32_t idx; const char* id; const char* name; const char* grp; float lo, hi, def; bool step; bool flag; };
+
+class Abdrjv880PluginEngine final : public abd::plugin::IPluginEngine
+{
+public:
+    static constexpr std::size_t kParamCount = 25u;
+    static const std::array<ParamSpec, kParamCount> kSpecs;
+
+    Abdrjv880PluginEngine();
+    ~Abdrjv880PluginEngine() override = default;
+
+    void prepare(double sampleRate, int maxBlockSize) noexcept override;
+    void reset() noexcept override;
+
+    [[nodiscard]] const char* getEngineTypeId() const noexcept override { return "jv880_synth"; }
+    [[nodiscard]] const char* getEngineDisplayName() const noexcept override { return "ABDRJV880"; }
+    [[nodiscard]] bool supportsDrumMode() const noexcept override { return false; }
+    [[nodiscard]] abd::engines::EngineDescriptor getDescriptor() const noexcept override
+    { return { "jv880_synth", "ABDRJV880 (Roland JV-880 / SR-JV80)", false, true, 16 }; }
+
+    [[nodiscard]] int getFactoryPresetCount() const noexcept override { return engine_.getFactoryPresetCount(); }
+    [[nodiscard]] const char* getFactoryPresetName(int i) const noexcept override { return engine_.getFactoryPresetName(i); }
+    [[nodiscard]] int getFactoryPresetCategory(int i) const noexcept override { return engine_.getFactoryPresetCategory(i); }
+    [[nodiscard]] bool isFactoryPresetDrumMode(int i) const noexcept override { return engine_.isFactoryPresetDrumMode(i); }
+    [[nodiscard]] bool isActiveStateDrumMode() const noexcept override { return engine_.isActiveStateDrumMode(); }
+    bool loadFactoryPreset(int index) noexcept override;
+    [[nodiscard]] const char* getCurrentPresetName() const noexcept override { return engine_.getCurrentPresetName(); }
+
+    bool setParamByKey(std::string_view key, float value) noexcept override;
+    bool getParamByKey(std::string_view key, float& outValue) const noexcept override;
+    [[nodiscard]] std::string serializeStateJson() const override;
+    bool deserializeStateJson(std::string_view jsonText) override;
+
+    [[nodiscard]] const abd::engines::EngineControlInputDescriptor* getControlInputDescriptors(std::size_t& n) const noexcept override;
+    void setControlInputs(const float* v, std::size_t n) noexcept override;
+    void clearControlInputs() noexcept override;
+    void setTransportContext(const abd::engines::EngineTransportContext& ctx) noexcept override;
+
+    void noteOn(int midiNote, float velocity01, float accent01 = 0.0f) noexcept override;
+    void noteOff(int midiNote) noexcept override;
+    void allNotesOff() noexcept override;
+    void setSustainPedal(bool down) noexcept override;
+    bool renderBlock(float* outL, float* outR, int numSamples) noexcept override;
+
+    [[nodiscard]] std::size_t getParamCount() const noexcept override { return kParamCount; }
+    [[nodiscard]] const abd::plugin::ParamDescriptor* getParamDescriptors() const noexcept override { return descriptors_.data(); }
+    void setParamByIndex(std::uint32_t i, float plainValue) noexcept override;
+    [[nodiscard]] float getParamByIndex(std::uint32_t i) const noexcept override;
+    void handleRawMidi(const std::uint8_t* data, std::size_t size) noexcept override;
+    bool mountBankMemory(const void* data, std::size_t sizeBytes) override { return mountBankFromMemory(data, sizeBytes); }
+    [[nodiscard]] std::string getTelemetryJson() const override;
+    std::string handleCustomBridgeCall(std::string_view method, std::string_view argsJson) override;
+
+    bool mountBankFromFile(const std::string& filePath);
+    bool mountBankFromMemory(const void* data, std::size_t sizeBytes);
+    bool bootstrapWorkspaceAndMountBank();
+    [[nodiscard]] bool isBankMounted() const noexcept { return bankMounted_.load(std::memory_order_relaxed); }
+    [[nodiscard]] std::size_t mountedWaveCount() const noexcept { return mountedWaveCount_.load(std::memory_order_relaxed); }
+
+private:
+    bool loadFactoryPresetLocked(int index) noexcept;
+    void applyPendingProgramChangeLocked() noexcept;
+    void applyFxParamsLocked() noexcept;
+
+    mutable std::mutex engineMutex_;
+    abd::rompler::RomplerVoicePool voicePool_ {};
+    abd::rompler::RomplerWavePool wavePool_ {};
+    abd::rompler::StructuredRomplerEngine engine_ {};
+    abd::rompler::RomplerBankIndex bankIndex_ {};
+    abd::dsp::Dac32kStage dac32k_ {};
+    abd::dsp::DspRolandJvChorus chorus_ {};
+    abd::dsp::DspRolandBossReverb reverb_ {};
+    std::array<abd::plugin::ParamDescriptor, kParamCount> descriptors_ {};
+    abd::engines::EngineTransportContext liveTransport_ {};
+
+    double sampleRate_ { 48000.0 };
+    std::atomic<bool> bankMounted_ { false };
+    std::atomic<std::size_t> mountedWaveCount_ { 0u };
+    std::atomic<int> pendingProgramChange_ { -1 };
+    std::atomic<float> peakL_ { 0.0f }, peakR_ { 0.0f };
+    float fxChorusOn_ { 1.0f }, fxChorusMode_ { 0.0f }, fxChorusRate_ { 0.35f }, fxChorusDepth_ { 0.40f }, fxChorusMix_ { 0.28f };
+    float fxRevOn_ { 1.0f }, fxRevProg_ { 4.0f }, fxRevMix_ { 0.30f }, dac32kOn_ { 1.0f };
+    int currentPreset_ { 0 };
+};
+
+} // namespace abd::jv880::plugin

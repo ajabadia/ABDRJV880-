@@ -1,0 +1,99 @@
+#include "Jv880PluginAdapter.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace abd::jv880::plugin
+{
+
+void Abdrjv880PluginEngine::applyPendingProgramChangeLocked() noexcept
+{
+    const int pc = pendingProgramChange_.exchange(-1, std::memory_order_relaxed);
+    if (pc >= 0 && pc < getFactoryPresetCount()) (void)loadFactoryPresetLocked(pc);
+}
+
+void Abdrjv880PluginEngine::noteOn(int midiNote, float velocity01, float accent01) noexcept
+{ std::lock_guard<std::mutex> lk(engineMutex_); engine_.noteOn(std::clamp(midiNote, 0, 127), std::clamp(velocity01, 0.0f, 1.0f), accent01); }
+
+void Abdrjv880PluginEngine::noteOff(int midiNote) noexcept
+{ std::lock_guard<std::mutex> lk(engineMutex_); engine_.noteOff(std::clamp(midiNote, 0, 127)); }
+
+void Abdrjv880PluginEngine::allNotesOff() noexcept
+{ std::lock_guard<std::mutex> lk(engineMutex_); engine_.allNotesOff(); }
+
+void Abdrjv880PluginEngine::setSustainPedal(bool down) noexcept
+{ std::lock_guard<std::mutex> lk(engineMutex_); engine_.setSustainPedal(down); }
+
+void Abdrjv880PluginEngine::handleRawMidi(const std::uint8_t* data, std::size_t size) noexcept
+{
+    if (!data || size == 0) return;
+    std::lock_guard<std::mutex> lk(engineMutex_);
+    const std::uint8_t status = data[0] & 0xF0u;
+    if (status == 0x90u && size >= 3)
+    {
+        const int n = data[1] & 0x7Fu, v = data[2] & 0x7Fu;
+        if (v > 0) engine_.noteOn(n, static_cast<float>(v) / 127.0f, 0.0f); else engine_.noteOff(n);
+    }
+    else if (status == 0x80u && size >= 2) engine_.noteOff(data[1] & 0x7Fu);
+    else if (status == 0xB0u && size >= 3)
+    {
+        const int cc = data[1] & 0x7Fu, val = data[2] & 0x7Fu;
+        const float norm = static_cast<float>(val) / 127.0f;
+        if (cc == 64) engine_.setSustainPedal(val >= 64);
+        else if (cc == 120 || cc == 123) engine_.allNotesOff();
+        else if (cc == 7) (void)engine_.setParamByKey("level", norm * 1.5f);
+        else if (cc == 10) (void)engine_.setParamByKey("pan", static_cast<float>(val - 64) / 63.0f);
+        else if (cc == 74) (void)engine_.setParamByKey("p1.cutoffHz", 40.0f + norm * 17960.0f);
+        else if (cc == 91) { fxRevMix_ = norm; applyFxParamsLocked(); }
+        else if (cc == 93) { fxChorusMix_ = norm; applyFxParamsLocked(); }
+    }
+    else if (status == 0xE0u && size >= 3)
+    {
+        const int raw14 = (data[1] & 0x7Fu) | ((data[2] & 0x7Fu) << 7);
+        liveTransport_.pitchBendSemitones = (static_cast<float>(raw14 - 8192) / 8192.0f) * 2.0f;
+        engine_.setTransportContext(liveTransport_);
+    }
+    else if (status == 0xC0u && size >= 2)
+    {
+        const int prog = data[1] & 0x7Fu;
+        if (prog < getFactoryPresetCount()) pendingProgramChange_.store(prog, std::memory_order_relaxed);
+    }
+}
+
+bool Abdrjv880PluginEngine::renderBlock(float* outL, float* outR, int numSamples) noexcept
+{
+    if (!outL || !outR || numSamples <= 0) return false;
+    std::memset(outL, 0, sizeof(float) * static_cast<std::size_t>(numSamples));
+    std::memset(outR, 0, sizeof(float) * static_cast<std::size_t>(numSamples));
+    std::unique_lock<std::mutex> lk(engineMutex_, std::try_to_lock);
+    if (!lk.owns_lock()) return false;
+
+    applyPendingProgramChangeLocked();
+    const bool active = engine_.renderBlock(outL, outR, numSamples);
+    dac32k_.processStereo(outL, outR, numSamples);
+    if (fxChorusOn_ >= 0.5f && fxChorusMix_ > 0.001f)
+    {
+        float cL[64], cR[64];
+        for (int off = 0; off < numSamples; off += 64)
+        {
+            const int n = std::min(64, numSamples - off);
+            chorus_.process(outL + off, outR + off, cL, cR, n);
+            for (int i = 0; i < n; ++i) { outL[off + i] += cL[i]; outR[off + i] += cR[i]; }
+        }
+    }
+    if (fxRevOn_ >= 0.5f && fxRevMix_ > 0.001f)
+        for (int i = 0; i < numSamples; ++i) reverb_.processStereo(outL[i], outR[i], outL[i], outR[i]);
+
+    float pL = 0.0f, pR = 0.0f;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        if (!std::isfinite(outL[i])) outL[i] = 0.0f;
+        if (!std::isfinite(outR[i])) outR[i] = 0.0f;
+        pL = std::max(pL, std::abs(outL[i])); pR = std::max(pR, std::abs(outR[i]));
+    }
+    peakL_.store(pL, std::memory_order_relaxed); peakR_.store(pR, std::memory_order_relaxed);
+    return active || pL > 1e-6f || pR > 1e-6f;
+}
+
+} // namespace abd::jv880::plugin

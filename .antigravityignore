@@ -1,0 +1,13 @@
+build/
+build-*/
+build_*/
+wasm/build_wasm/
+WebUI/dist/
+WebUI/public/banks/
+node_modules/
+*.abdbank
+*.wasm
+*.exe
+*.dll
+*.vst3
+*.clap
