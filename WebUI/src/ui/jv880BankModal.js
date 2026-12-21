@@ -1,6 +1,6 @@
 import '@abdsynths/shared/components/BankManager/unifiedBank.css';
 import {
-  UnifiedBankModal, createWorkspacePropertiesSaver, ensureWorkspaceGate,
+  UnifiedBankModal, createWorkspacePropertiesSaver, decodeAbdbankForRegistry, ensureWorkspaceGate,
 } from '@abdsynths/shared/components/BankManager/index.js';
 import { createWorkspaceStorageDriver } from '@abdsynths/shared/utils/BanksStorage/index.js';
 import { encodeCoverToWebpDataUrl, scanWorkspace, storeCoverDataUrl } from '@abdsynths/bank-manager-workspace';
@@ -21,7 +21,7 @@ const jv880Registry = {
       const patches = parseJv880SyxBuffer(bytes);
       return { modelId: 'roland-jv880', confidence: patches.length ? 'high' : 'low', bankName: rel.split('/').pop() || 'JV-880 SysEx', author: 'Roland JV-880', presetCount: patches.length, formatId: 'roland_jv880_syx' };
     }
-    return { modelId: hints?.folderModelId || 'abdrjv880', confidence: 'high', bankName: rel.split('/').pop() || 'JV-880 Bank', author: 'ABDSynths', presetCount: 64, formatId: 'abd_structured_rompler' };
+    return decodeAbdbankForRegistry(bytes, hints, 'abdrjv880', 'JV-880');
   },
 };
 
@@ -55,10 +55,7 @@ export function openJv880UnifiedBankModal({ bridge, locale = 'es', onClose } = {
     scopeModels: JV880_SCOPE_MODELS, modelCatalog: JV880_CATALOG, builtInBanks: buildBuiltIns(), banks: [],
     onRefresh: async () => refreshWorkspace(),
     ...createWorkspacePropertiesSaver({ storageDriver, defaultModelId: 'abdrjv880', encodeCover: encodeCoverToWebpDataUrl, storeCoverDataUrl, onSaved: refreshWorkspace }),
-    getBankPresets: async (bank) => {
-      if (Array.isArray(bank?.presets) && bank.presets.length) return bank.presets;
-      return buildBuiltIns()[0].presets;
-    },
+    getBankPresets: async (bank) => (Array.isArray(bank?.presets) && bank.presets.length ? bank.presets : (bank?.isBuiltIn ? buildBuiltIns()[0].presets : [])),
     onLoadSlot: async (slot, slotIdx, bank) => {
       if (!slot) return false;
       if (slot.stateObj) { bridge?.setEngineStateJson?.(JSON.stringify(slot.stateObj)); bridge?.setPresetName?.(slot.name); return true; }
