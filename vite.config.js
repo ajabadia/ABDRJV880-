@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createSharedBanksPlugin } from '../ABDShared/Assets/banks/serveSharedBanksPlugin.js';
 
 const sharedAssetsRoot = path.resolve(__dirname, '../ABDShared/Assets');
 const sharedAssetsDir = path.resolve(sharedAssetsRoot, 'assets');
@@ -20,6 +21,14 @@ function copyStaticAssetsPlugin() {
   return {
     name: 'abdrjv880-copy-static',
     configureServer(server) {
+      const wasmRoot = path.resolve(__dirname, 'WebUI/src/wasm');
+      server.middlewares.use('/wasm', (req, res, next) => {
+        const rel = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '');
+        const fp = path.resolve(wasmRoot, rel);
+        if (!(fp === wasmRoot || fp.startsWith(wasmRoot + path.sep)) || !fs.existsSync(fp) || !fs.statSync(fp).isFile()) return next();
+        res.setHeader('Content-Type', fp.endsWith('.wasm') ? 'application/wasm' : 'application/javascript; charset=utf-8');
+        fs.createReadStream(fp).pipe(res);
+      });
       const isInside = (fp, rootDir) => fp === rootDir || fp.startsWith(rootDir + path.sep);
       server.middlewares.use('/banks', (req, res, next) => {
         const rel = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '');
@@ -43,6 +52,15 @@ function copyStaticAssetsPlugin() {
       });
     },
     closeBundle() {
+      const srcWasm = path.resolve(__dirname, 'WebUI/src/wasm');
+      const dstWasm = path.resolve(__dirname, 'WebUI/dist/wasm');
+      if (fs.existsSync(srcWasm)) {
+        fs.mkdirSync(dstWasm, { recursive: true });
+        for (const entry of fs.readdirSync(srcWasm)) {
+          const fp = path.join(srcWasm, entry);
+          if (fs.statSync(fp).isFile() && !entry.endsWith('_dsp.js')) fs.copyFileSync(fp, path.join(dstWasm, entry));
+        }
+      }
       const distDir = path.resolve(__dirname, 'WebUI/dist');
       const copyAsset = (rel) => {
         const pA = path.join(sharedAssetsDir, rel);
@@ -62,8 +80,6 @@ function copyStaticAssetsPlugin() {
         'bender.png', 'backgrounds/bg_tile512.webp', 'models/roland-jv880.webp',
         'fx/models/roland_jv_chorus.webp', 'fx/models/roland_jv_reverb.webp', 'fx/models/roland_dac_32k.webp',
       ]) copyAsset(rel);
-      copyFile(path.resolve(__dirname, 'WebUI/src/wasm/abdrjv880_dsp.wasm'), 'wasm/abdrjv880_dsp.wasm');
-      copyFile(path.resolve(__dirname, 'WebUI/src/wasm/jv880Worklet.js'), 'wasm/jv880Worklet.js');
       copyFile(path.resolve(__dirname, 'Roland_JV880.abdbank'), 'banks/Roland_JV880.abdbank');
       copyDir(path.resolve(__dirname, 'WebUI/public/banks/jv880'), path.join(distDir, 'banks/jv880'));
     },
@@ -74,11 +90,12 @@ export default defineConfig({
   root: 'WebUI',
   base: './',
   resolve: {
-    alias: {
-      '@abdsynths/bank-manager-workspace': path.join(bankManagerWorkspaceRoot, 'index.js'),
-    },
+    alias: { '@abdsynths/bank-manager-workspace': path.join(bankManagerWorkspaceRoot, 'index.js') },
   },
-  plugins: [copyStaticAssetsPlugin()],
+  plugins: [
+    copyStaticAssetsPlugin(),
+    createSharedBanksPlugin('roland-jv880', path.resolve(__dirname, 'WebUI/dist')),
+  ],
   build: { outDir: 'dist', emptyOutDir: true },
   server: { port: 5364, fs: { allow: [path.resolve(__dirname, '..')] } },
 });
