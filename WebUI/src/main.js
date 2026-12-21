@@ -90,7 +90,7 @@ export async function mountStandaloneJv880(rootEl, options = {}) {
     else if (action === 'openMidiMonitor') toolsModals.openMidiMonitor();
     else if (action === 'diagnosticProbe') toolsModals.openDiagnosticProbe();
     else if (action === 'audioMidiSettings') void toolsModals.openSettings();
-    else if (action === 'scanHardware') hud.el.querySelector('[data-el="hw-scan"]')?.click();
+    else if (action === 'scanHardware' || action === 'sendBulkDump' || action === 'fetchBulkDump') hud.el.querySelector('[data-el="hw-scan"]')?.click();
     else if (action === 'togglePolarity') applyTheme(activeFamily, polarity === 'dark' ? 'light' : 'dark');
     else if (action === 'setThemeFamily' && value) applyTheme(value, polarity);
     else if (action === 'switchLocale' && value) setLocaleAll(value);
