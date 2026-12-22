@@ -5,7 +5,9 @@
 #include "DspEffects/DspRolandJvReverb.h"
 #include "DspEffects/DspRolandJvChorus.h"
 #include "PluginWrapper/IPluginEngine.h"
+#include "PluginWrapper/PluginEngineBase.h"
 #include "PluginWrapper/SpscQueue.h"
+#include "../Generated/ParameterRegistry.gen.h"
 #include "SynthEngines/StructuredRompler/RomplerBankIndex.h"
 #include "SynthEngines/StructuredRompler/RomplerVoicePool.h"
 #include "SynthEngines/StructuredRompler/RomplerWavePool.h"
@@ -22,8 +24,6 @@
 namespace abd::jv880::plugin
 {
 
-struct ParamSpec { std::uint32_t idx; const char* id; const char* name; const char* grp; float lo, hi, def; bool step; bool flag; };
-
 struct UiCommand
 {
     enum class Type : std::uint8_t { NoteOn, NoteOff, AllNotesOff, Sustain, LoadPreset, PitchBend, ModWheel };
@@ -34,11 +34,10 @@ struct UiCommand
 };
 static_assert(std::is_trivially_copyable_v<UiCommand>, "UiCommand must be trivially copyable");
 
-class Abdrjv880PluginEngine final : public abd::plugin::IPluginEngine
+class Abdrjv880PluginEngine final : public abd::plugin::PluginEngineBase
 {
 public:
-    static constexpr std::size_t kParamCount = 25u;
-    static const std::array<ParamSpec, kParamCount> kSpecs;
+    static constexpr std::size_t kParamCount = ABDRJV880::Registry::kParameterCount;
 
     Abdrjv880PluginEngine();
     ~Abdrjv880PluginEngine() override = default;

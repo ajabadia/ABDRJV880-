@@ -11,7 +11,7 @@ function walk(dir, exts) {
     if (['node_modules', 'dist', 'build', 'build-dry', 'build_wasm'].includes(e.name)) continue;
     const fp = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...walk(fp, exts));
-    else if (exts.some((ext) => e.name.endsWith(ext))) out.push(fp);
+    else if (!/\.gen\.(js|h)$/.test(e.name) && exts.some((ext) => e.name.endsWith(ext))) out.push(fp);
   }
   return out;
 }

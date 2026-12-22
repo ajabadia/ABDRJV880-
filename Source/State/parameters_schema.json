@@ -1,0 +1,257 @@
+{
+  "schemaVersion": "2.0.0",
+  "synth": "ABDRJV880",
+  "totalParameters": 25,
+  "parameters": [
+    {
+      "index": 0,
+      "id": "level",
+      "name": "Patch Level",
+      "group": "Master",
+      "min": 0,
+      "max": 1.5,
+      "default": 0.88,
+      "type": "continuous"
+    },
+    {
+      "index": 1,
+      "id": "pan",
+      "name": "Patch Pan",
+      "group": "Master",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "type": "continuous"
+    },
+    {
+      "index": 2,
+      "id": "p1.level",
+      "name": "T1 Level",
+      "group": "Tones",
+      "min": 0,
+      "max": 1.5,
+      "default": 0.92,
+      "type": "continuous"
+    },
+    {
+      "index": 3,
+      "id": "p1.cutoffHz",
+      "name": "T1 TVF Cutoff",
+      "group": "Filter",
+      "min": 40,
+      "max": 18000,
+      "default": 16000,
+      "type": "continuous"
+    },
+    {
+      "index": 4,
+      "id": "p1.resonance",
+      "name": "T1 TVF Reso",
+      "group": "Filter",
+      "min": 0,
+      "max": 0.95,
+      "default": 0.1,
+      "type": "continuous"
+    },
+    {
+      "index": 5,
+      "id": "p1.coarse",
+      "name": "T1 Coarse",
+      "group": "Tones",
+      "min": -24,
+      "max": 24,
+      "default": 0,
+      "type": "integer"
+    },
+    {
+      "index": 6,
+      "id": "p1.fine",
+      "name": "T1 Fine",
+      "group": "Tones",
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "type": "continuous"
+    },
+    {
+      "index": 7,
+      "id": "p1.ampAttackMs",
+      "name": "T1 TVA Attack",
+      "group": "Envelopes",
+      "min": 0.5,
+      "max": 4000,
+      "default": 2,
+      "type": "continuous"
+    },
+    {
+      "index": 8,
+      "id": "p1.ampDecayMs",
+      "name": "T1 TVA Decay",
+      "group": "Envelopes",
+      "min": 5,
+      "max": 6000,
+      "default": 140,
+      "type": "continuous"
+    },
+    {
+      "index": 9,
+      "id": "p1.ampSustain",
+      "name": "T1 TVA Sustain",
+      "group": "Envelopes",
+      "min": 0,
+      "max": 1,
+      "default": 0.72,
+      "type": "continuous"
+    },
+    {
+      "index": 10,
+      "id": "p1.ampReleaseMs",
+      "name": "T1 TVA Release",
+      "group": "Envelopes",
+      "min": 5,
+      "max": 8000,
+      "default": 280,
+      "type": "continuous"
+    },
+    {
+      "index": 11,
+      "id": "p2.enabled",
+      "name": "T2 Active",
+      "group": "Tones",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "type": "boolean"
+    },
+    {
+      "index": 12,
+      "id": "p2.level",
+      "name": "T2 Level",
+      "group": "Tones",
+      "min": 0,
+      "max": 1.5,
+      "default": 0.7,
+      "type": "continuous"
+    },
+    {
+      "index": 13,
+      "id": "p2.cutoffHz",
+      "name": "T2 TVF Cutoff",
+      "group": "Filter",
+      "min": 40,
+      "max": 18000,
+      "default": 12000,
+      "type": "continuous"
+    },
+    {
+      "index": 14,
+      "id": "lfo1.rate",
+      "name": "LFO 1 Rate",
+      "group": "LFO",
+      "min": 0.1,
+      "max": 20,
+      "default": 4.5,
+      "type": "continuous"
+    },
+    {
+      "index": 15,
+      "id": "lfo1.depth",
+      "name": "LFO 1 Depth",
+      "group": "LFO",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "type": "continuous"
+    },
+    {
+      "index": 16,
+      "id": "chorus.enabled",
+      "name": "Chorus Power",
+      "group": "Effects",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "type": "boolean"
+    },
+    {
+      "index": 17,
+      "id": "chorus.mode",
+      "name": "Chorus Type",
+      "group": "Effects",
+      "min": 0,
+      "max": 7,
+      "default": 0,
+      "type": "integer"
+    },
+    {
+      "index": 18,
+      "id": "chorus.rate",
+      "name": "Chorus Rate",
+      "group": "Effects",
+      "min": 0,
+      "max": 1,
+      "default": 0.35,
+      "type": "continuous"
+    },
+    {
+      "index": 19,
+      "id": "chorus.depth",
+      "name": "Chorus Depth",
+      "group": "Effects",
+      "min": 0,
+      "max": 1,
+      "default": 0.4,
+      "type": "continuous"
+    },
+    {
+      "index": 20,
+      "id": "chorus.mix",
+      "name": "Chorus Level",
+      "group": "Effects",
+      "min": 0,
+      "max": 1,
+      "default": 0.28,
+      "type": "continuous"
+    },
+    {
+      "index": 21,
+      "id": "reverb.enabled",
+      "name": "Reverb Power",
+      "group": "Effects",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "type": "boolean"
+    },
+    {
+      "index": 22,
+      "id": "reverb.program",
+      "name": "Reverb Type",
+      "group": "Effects",
+      "min": 0,
+      "max": 7,
+      "default": 4,
+      "type": "integer"
+    },
+    {
+      "index": 23,
+      "id": "reverb.mix",
+      "name": "Reverb Level",
+      "group": "Effects",
+      "min": 0,
+      "max": 1,
+      "default": 0.3,
+      "type": "continuous"
+    },
+    {
+      "index": 24,
+      "id": "dac32k.enabled",
+      "name": "DAC 32 kHz Mode",
+      "group": "Master",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "type": "boolean"
+    }
+  ]
+}

@@ -11,42 +11,14 @@
 namespace abd::jv880::plugin
 {
 
-const std::array<ParamSpec, Abdrjv880PluginEngine::kParamCount> Abdrjv880PluginEngine::kSpecs {{
-    {  0u, "level",            "Patch Level",     "Master",    0.0f,  1.5f,   0.88f, false, false },
-    {  1u, "pan",              "Patch Pan",       "Master",   -1.0f,  1.0f,   0.0f,  false, false },
-    {  2u, "p1.level",         "T1 Level",        "Tones",     0.0f,  1.5f,   0.92f, false, false },
-    {  3u, "p1.cutoffHz",      "T1 TVF Cutoff",   "Filter",   40.0f, 18000.f, 16000.f, false, false },
-    {  4u, "p1.resonance",     "T1 TVF Reso",     "Filter",    0.0f,  0.95f,  0.10f, false, false },
-    {  5u, "p1.coarse",        "T1 Coarse",       "Tones",   -24.f,  24.0f,   0.0f,  true,  false },
-    {  6u, "p1.fine",          "T1 Fine",         "Tones",   -50.f,  50.0f,   0.0f,  false, false },
-    {  7u, "p1.ampAttackMs",   "T1 TVA Attack",   "Envelopes", 0.5f, 4000.f,  2.0f,  false, false },
-    {  8u, "p1.ampDecayMs",    "T1 TVA Decay",    "Envelopes", 5.0f, 6000.f, 140.0f, false, false },
-    {  9u, "p1.ampSustain",    "T1 TVA Sustain",  "Envelopes", 0.0f,  1.0f,   0.72f, false, false },
-    { 10u, "p1.ampReleaseMs",  "T1 TVA Release",  "Envelopes", 5.0f, 8000.f, 280.0f, false, false },
-    { 11u, "p2.enabled",       "T2 Active",       "Tones",     0.0f,  1.0f,   0.0f,  true,  true  },
-    { 12u, "p2.level",         "T2 Level",        "Tones",     0.0f,  1.5f,   0.70f, false, false },
-    { 13u, "p2.cutoffHz",      "T2 TVF Cutoff",   "Filter",   40.0f, 18000.f, 12000.f, false, false },
-    { 14u, "lfo1.rate",        "LFO 1 Rate",      "LFO",       0.1f,  20.0f,  4.5f,  false, false },
-    { 15u, "lfo1.depth",       "LFO 1 Depth",     "LFO",       0.0f,  1.0f,   0.0f,  false, false },
-    { 16u, "chorus.enabled",   "Chorus Power",    "Effects",   0.0f,  1.0f,   1.0f,  true,  true  },
-    { 17u, "chorus.mode",      "Chorus Type",     "Effects",   0.0f,  7.0f,   0.0f,  true,  false },
-    { 18u, "chorus.rate",      "Chorus Rate",     "Effects",   0.0f,  1.0f,   0.35f, false, false },
-    { 19u, "chorus.depth",     "Chorus Depth",    "Effects",   0.0f,  1.0f,   0.40f, false, false },
-    { 20u, "chorus.mix",       "Chorus Level",    "Effects",   0.0f,  1.0f,   0.28f, false, false },
-    { 21u, "reverb.enabled",   "Reverb Power",    "Effects",   0.0f,  1.0f,   1.0f,  true,  true  },
-    { 22u, "reverb.program",   "Reverb Type",     "Effects",   0.0f,  7.0f,   4.0f,  true,  false },
-    { 23u, "reverb.mix",       "Reverb Level",    "Effects",   0.0f,  1.0f,   0.30f, false, false },
-    { 24u, "dac32k.enabled",   "DAC 32 kHz Mode", "Master",    0.0f,  1.0f,   1.0f,  true,  true  },
-}};
-
 Abdrjv880PluginEngine::Abdrjv880PluginEngine()
 {
     for (std::size_t i = 0; i < kParamCount; ++i)
     {
-        const auto& s = kSpecs[i];
+        const auto& s = ABDRJV880::Registry::kParameters[i];
         std::uint32_t f = abd::plugin::kParamAutomatable;
-        if (s.flag) f |= abd::plugin::kParamBoolean; else if (s.step) f |= abd::plugin::kParamStepped;
-        descriptors_[i] = { s.idx, s.id, s.name, s.grp, s.lo, s.hi, s.def, f };
+        if (s.valueType == 3u) f |= abd::plugin::kParamBoolean; else if (s.isDiscrete) f |= abd::plugin::kParamStepped;
+        descriptors_[i] = { s.index, s.id, s.name, s.group, s.minValue, s.maxValue, s.defaultValue, f };
     }
     engine_.attachVoicePool(&voicePool_, 0);
     engine_.attachWavePool(&wavePool_);
@@ -180,8 +152,8 @@ void Abdrjv880PluginEngine::setTransportContext(const abd::engines::EngineTransp
     engine_.setTransportContext(eff);
 }
 
-void Abdrjv880PluginEngine::setParamByIndex(std::uint32_t i, float v) noexcept { if (i < kParamCount) (void)setParamByKey(kSpecs[i].id, v); }
-float Abdrjv880PluginEngine::getParamByIndex(std::uint32_t i) const noexcept { float v = 0.0f; return (i < kParamCount && getParamByKey(kSpecs[i].id, v)) ? v : 0.0f; }
+void Abdrjv880PluginEngine::setParamByIndex(std::uint32_t i, float v) noexcept { if (i < kParamCount) (void)setParamByKey(ABDRJV880::Registry::kParameters[i].id, v); }
+float Abdrjv880PluginEngine::getParamByIndex(std::uint32_t i) const noexcept { float v = 0.0f; return (i < kParamCount && getParamByKey(ABDRJV880::Registry::kParameters[i].id, v)) ? v : 0.0f; }
 
 } // namespace abd::jv880::plugin
 

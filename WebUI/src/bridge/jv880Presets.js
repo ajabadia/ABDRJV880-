@@ -1,3 +1,4 @@
+import { PARAMETERS_SPEC } from '../contracts/registry.gen.js';
 /**
  * ABDRJV880 — 64 factory patch names & 25 parameter index map (mirrors Jv880PluginAdapter.cpp).
  */
@@ -12,10 +13,4 @@ export const JV880_FACTORY_PRESETS = [
   'Slap Bass', 'Thumpin Bass', 'Pick Bass', 'Wonder Bass', 'Yowza Bass', 'Rubber Bs 1', 'Rubber Bs 2', 'Stereoww Bs',
 ];
 
-export const JV880_PARAM_INDEX = {
-  level: 0, pan: 1, 'p1.level': 2, 'p1.cutoffHz': 3, 'p1.resonance': 4, 'p1.coarse': 5, 'p1.fine': 6,
-  'p1.ampAttackMs': 7, 'p1.ampDecayMs': 8, 'p1.ampSustain': 9, 'p1.ampReleaseMs': 10,
-  'p2.enabled': 11, 'p2.level': 12, 'p2.cutoffHz': 13, 'lfo1.rate': 14, 'lfo1.depth': 15,
-  'chorus.enabled': 16, 'chorus.mode': 17, 'chorus.rate': 18, 'chorus.depth': 19, 'chorus.mix': 20,
-  'reverb.enabled': 21, 'reverb.program': 22, 'reverb.mix': 23, 'dac32k.enabled': 24,
-};
+export const JV880_PARAM_INDEX = Object.freeze(Object.fromEntries(PARAMETERS_SPEC.parameters.map((p) => [p.id, p.index])));
