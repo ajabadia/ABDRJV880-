@@ -1,0 +1,72 @@
+cmake_minimum_required(VERSION 3.22)
+project(ABDRJV880_Headless VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+enable_testing()
+
+if(NOT ABDSHARED_CODE_DIR AND DEFINED ENV{ABDSHARED_CODE_DIR})
+    set(ABDSHARED_CODE_DIR "$ENV{ABDSHARED_CODE_DIR}")
+endif()
+if(NOT ABDSHARED_CODE_DIR)
+    set(ABDSHARED_CODE_DIR "${CMAKE_CURRENT_LIST_DIR}/../ABDShared/Code")
+endif()
+set(ABDSHARED_BUILD_SYNTHCORE_TESTS OFF CACHE BOOL "" FORCE)
+set(ABDSHARED_BUILD_SYNTHENGINES_TESTS OFF CACHE BOOL "" FORCE)
+set(ABDSHARED_BUILD_DSPCORE_TESTS OFF CACHE BOOL "" FORCE)
+set(ABDSHARED_BUILD_DSPEFFECTS_TESTS OFF CACHE BOOL "" FORCE)
+set(ABDSHARED_BUILD_HARDWAREDRIVERS OFF CACHE BOOL "" FORCE)
+set(ABDSHARED_BUILD_HARDWAREMIDIDETECT OFF CACHE BOOL "" FORCE)
+set(ABDSHARED_BUILD_BANKMANAGER OFF CACHE BOOL "" FORCE)
+set(ABDSHARED_BUILD_PLUGINWRAPPER OFF CACHE BOOL "" FORCE)
+
+add_subdirectory("${ABDSHARED_CODE_DIR}" "${CMAKE_BINARY_DIR}/ABDShared_build")
+include("${CMAKE_CURRENT_LIST_DIR}/DspSources.cmake")
+
+add_executable(ABDRJV880_DrySmoke
+    Tests/Jv880DrySmoke.cpp
+    ${ABDRJV880_ADAPTER_SOURCES}
+)
+target_include_directories(ABDRJV880_DrySmoke PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/Source"
+    "${ABDSHARED_CODE_DIR}"
+    "${ABDSHARED_CODE_DIR}/../SDKs/choc"
+)
+target_compile_definitions(ABDRJV880_DrySmoke PRIVATE
+    ABDRJV880_TEST_BANK_PATH="${CMAKE_CURRENT_LIST_DIR}/Roland_JV880.abdbank"
+)
+target_link_libraries(ABDRJV880_DrySmoke PRIVATE
+    ABDShared::StructuredRompler
+    ABDShared::SynthEngines
+    ABDShared::SynthCore
+    ABDShared::DspCore
+    ABDShared::DspEffects
+    ABDShared::DiagnosticProbe
+    ABDShared::Testing
+)
+add_test(NAME ABDRJV880_DrySmoke COMMAND ABDRJV880_DrySmoke)
+
+add_executable(ABDRJV880_PluginAdapterTests
+    Tests/Jv880PluginAdapterTests.cpp
+    ${ABDRJV880_ADAPTER_SOURCES}
+)
+target_include_directories(ABDRJV880_PluginAdapterTests PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/Source"
+    "${ABDSHARED_CODE_DIR}"
+    "${ABDSHARED_CODE_DIR}/../SDKs/choc"
+)
+target_compile_definitions(ABDRJV880_PluginAdapterTests PRIVATE
+    ABDRJV880_TEST_BANK_PATH="${CMAKE_CURRENT_LIST_DIR}/Roland_JV880.abdbank"
+)
+target_link_libraries(ABDRJV880_PluginAdapterTests PRIVATE
+    ABDShared::StructuredRompler
+    ABDShared::SynthEngines
+    ABDShared::SynthCore
+    ABDShared::DspCore
+    ABDShared::DspEffects
+    ABDShared::DiagnosticProbe
+    ABDShared::Testing
+)
+add_test(NAME ABDRJV880_PluginAdapterTests COMMAND ABDRJV880_PluginAdapterTests)
