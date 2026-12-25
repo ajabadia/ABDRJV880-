@@ -3,6 +3,6 @@
   "productId": "abdrjv880",
   "wasmFile": "WebUI/src/wasm/abdrjv880_dsp.wasm",
   "wasmSha256": "51bed8e54984ceced0e131420345f4c3f5b8e9a463501bb988e062c60f539924",
-  "dspSourcesSha256": "8c0000087b46b9c74ae75b58afb387cde668ff3940044e54d9ef03f8fafab202",
-  "sharedCommit": "49ac04b1"
+  "dspSourcesSha256": "6d07faa9cf38c1240e016e59a4de034bc215c6b7bd7fc6b37a0ee9151bcc151a",
+  "sharedCommit": "eec85a43"
 }
