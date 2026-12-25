@@ -1,122 +1,118 @@
 #include "Jv880PluginAdapter.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 
 namespace abd::jv880::plugin
 {
 
-void Abdrjv880PluginEngine::drainUiQueueLocked() noexcept
+void Abdrjv880PluginEngine::applyFxAudio(const std::array<float, 9>& fx) noexcept
 {
-    UiCommand cmd {};
+    audioFx_ = fx;
+    chorus_.setParameters(static_cast<int>(std::clamp(fx[1], 0.0f, 7.0f)), fx[2], fx[3], 0.25f, fx[0] >= 0.5f ? fx[4] : 0.0f);
+    reverb_.setParameters(static_cast<int>(std::clamp(fx[6], 0.0f, 7.0f)), 0.72f, fx[5] >= 0.5f ? std::clamp(fx[7], 0.0f, 1.0f) : 0.0f);
+    dac32k_.setEnabled(fx[8] >= 0.5f);
+}
+
+void Abdrjv880PluginEngine::processMidiChunkAudio(const abd::plugin::SynthRawMidiChunk& chunk) noexcept
+{
+    if (chunk.size == 0u) return;
+    const std::uint8_t status = chunk.bytes[0] & 0xF0u;
+    if (status == 0x90u && chunk.size >= 3u)
+    {
+        const int n = chunk.bytes[1] & 0x7Fu, v = chunk.bytes[2] & 0x7Fu;
+        if (v > 0) audioEngine_.noteOn(n, static_cast<float>(v) / 127.0f, 0.0f);
+        else audioEngine_.noteOff(n);
+    }
+    else if (status == 0x80u && chunk.size >= 2u) audioEngine_.noteOff(chunk.bytes[1] & 0x7Fu);
+    else if (status == 0xB0u && chunk.size >= 3u)
+    {
+        const int cc = chunk.bytes[1] & 0x7Fu, val = chunk.bytes[2] & 0x7Fu;
+        const float norm = static_cast<float>(val) / 127.0f;
+        if (cc == 64) audioEngine_.setSustainPedal(val >= 64);
+        else if (cc == 120 || cc == 123) audioEngine_.allNotesOff();
+        else if (cc == 1) { audioTransport_.modWheel01 = norm; audioEngine_.setTransportContext(audioTransport_); }
+        else if (cc == 7) (void)audioEngine_.setParamByKey("level", norm * 1.5f);
+        else if (cc == 10) (void)audioEngine_.setParamByKey("pan", static_cast<float>(val - 64) / 63.0f);
+        else if (cc == 74) (void)audioEngine_.setParamByKey("p1.cutoffHz", 40.0f + norm * 17960.0f);
+        else if (cc == 91) { audioFx_[7] = norm; applyFxAudio(audioFx_); }
+        else if (cc == 93) { audioFx_[4] = norm; applyFxAudio(audioFx_); }
+    }
+    else if (status == 0xE0u && chunk.size >= 3u)
+    {
+        const int raw14 = (chunk.bytes[1] & 0x7Fu) | ((chunk.bytes[2] & 0x7Fu) << 7);
+        audioTransport_.pitchBendSemitones = (static_cast<float>(raw14 - 8192) / 8192.0f) * 2.0f;
+        audioEngine_.setTransportContext(audioTransport_);
+    }
+    else if (status == 0xC0u && chunk.size >= 2u)
+    {
+        const int prog = chunk.bytes[1] & 0x7Fu;
+        if (prog >= 0 && prog < factoryPresetCacheCount_)
+        {
+            audioEngine_.patch() = factoryPatchCache_[static_cast<std::size_t>(prog)];
+            audioEngine_.setCurrentPresetName(factoryPresetNames_[static_cast<std::size_t>(prog)].data());
+        }
+    }
+}
+
+void Abdrjv880PluginEngine::drainAudioQueues() noexcept
+{
+    if (auto* nextPool = bankSlot_.tryAcquireForAudio())
+        audioEngine_.attachWavePool(nextPool);
+
+    Jv880PatchSnapshot snap {};
+    if (patchMailbox_.tryConsumeForAudio(snap))
+    {
+        audioEngine_.patch() = snap.patch;
+        audioEngine_.setCurrentPresetName(snap.presetName.data());
+        applyFxAudio(snap.fx);
+    }
+
+    audioTransport_.pitchBendSemitones = pitchBendAtomic_.load(std::memory_order_relaxed);
+    audioTransport_.modWheel01 = modWheelAtomic_.load(std::memory_order_relaxed);
+    audioEngine_.setTransportContext(audioTransport_);
+
+    abd::plugin::SynthUiCommand cmd {};
     while (uiQueue_.pop(cmd))
     {
         switch (cmd.type)
         {
-            case UiCommand::Type::NoteOn:      engine_.noteOn(cmd.a, cmd.b, cmd.c); break;
-            case UiCommand::Type::NoteOff:     engine_.noteOff(cmd.a); break;
-            case UiCommand::Type::AllNotesOff: engine_.allNotesOff(); break;
-            case UiCommand::Type::Sustain:     engine_.setSustainPedal(cmd.a != 0); break;
-            case UiCommand::Type::LoadPreset:  (void)loadFactoryPresetLocked(cmd.a); break;
-            case UiCommand::Type::PitchBend:   liveTransport_.pitchBendSemitones = cmd.b; engine_.setTransportContext(liveTransport_); break;
-            case UiCommand::Type::ModWheel:    liveTransport_.modWheel01 = std::clamp(cmd.b, 0.0f, 1.0f); engine_.setTransportContext(liveTransport_); break;
+            case abd::plugin::SynthUiCommand::Type::NoteOn: audioEngine_.noteOn(cmd.a, cmd.b, cmd.c); break;
+            case abd::plugin::SynthUiCommand::Type::NoteOff: audioEngine_.noteOff(cmd.a); break;
+            case abd::plugin::SynthUiCommand::Type::AllNotesOff: audioEngine_.allNotesOff(); break;
+            case abd::plugin::SynthUiCommand::Type::Sustain: audioEngine_.setSustainPedal(cmd.a != 0); break;
+            case abd::plugin::SynthUiCommand::Type::PitchBend:
+                audioTransport_.pitchBendSemitones = cmd.b; audioEngine_.setTransportContext(audioTransport_); break;
+            case abd::plugin::SynthUiCommand::Type::ModWheel:
+                audioTransport_.modWheel01 = std::clamp(cmd.b, 0.0f, 1.0f); audioEngine_.setTransportContext(audioTransport_); break;
+            default: break;
         }
     }
-}
 
-void Abdrjv880PluginEngine::applyPendingProgramChangeLocked() noexcept
-{
-    const int pc = pendingProgramChange_.exchange(-1, std::memory_order_relaxed);
-    if (pc >= 0 && pc < getFactoryPresetCount()) (void)loadFactoryPresetLocked(pc);
+    abd::plugin::SynthRawMidiChunk chunk {};
+    while (rawMidiQueue_.pop(chunk)) processMidiChunkAudio(chunk);
 }
 
 void Abdrjv880PluginEngine::noteOn(int midiNote, float velocity01, float accent01) noexcept
-{
-    UiCommand cmd { UiCommand::Type::NoteOn, std::clamp(midiNote, 0, 127), std::clamp(velocity01, 0.0f, 1.0f), accent01 };
-    if (!uiQueue_.push(cmd)) { std::lock_guard<std::mutex> lk(engineMutex_); engine_.noteOn(cmd.a, cmd.b, cmd.c); }
-}
+{ (void)uiQueue_.push({ abd::plugin::SynthUiCommand::Type::NoteOn, std::clamp(midiNote, 0, 127), std::clamp(velocity01, 0.0f, 1.0f), accent01 }); }
 
 void Abdrjv880PluginEngine::noteOff(int midiNote) noexcept
-{
-    UiCommand cmd { UiCommand::Type::NoteOff, std::clamp(midiNote, 0, 127), 0.0f, 0.0f };
-    if (!uiQueue_.push(cmd)) { std::lock_guard<std::mutex> lk(engineMutex_); engine_.noteOff(cmd.a); }
-}
+{ (void)uiQueue_.push({ abd::plugin::SynthUiCommand::Type::NoteOff, std::clamp(midiNote, 0, 127), 0.0f, 0.0f }); }
 
 void Abdrjv880PluginEngine::allNotesOff() noexcept
-{
-    UiCommand cmd { UiCommand::Type::AllNotesOff, 0, 0.0f, 0.0f };
-    if (!uiQueue_.push(cmd)) { std::lock_guard<std::mutex> lk(engineMutex_); engine_.allNotesOff(); }
-}
+{ (void)uiQueue_.push({ abd::plugin::SynthUiCommand::Type::AllNotesOff, 0, 0.0f, 0.0f }); }
 
 void Abdrjv880PluginEngine::setSustainPedal(bool down) noexcept
-{
-    UiCommand cmd { UiCommand::Type::Sustain, down ? 1 : 0, 0.0f, 0.0f };
-    if (!uiQueue_.push(cmd)) { std::lock_guard<std::mutex> lk(engineMutex_); engine_.setSustainPedal(down); }
-}
+{ (void)uiQueue_.push({ abd::plugin::SynthUiCommand::Type::Sustain, down ? 1 : 0, 0.0f, 0.0f }); }
 
 void Abdrjv880PluginEngine::handleRawMidi(const std::uint8_t* data, std::size_t size) noexcept
 {
-    if (!data || size == 0) return;
-    const std::uint8_t status = data[0] & 0xF0u;
-    std::unique_lock<std::mutex> lk(engineMutex_, std::try_to_lock);
-    if (!lk.owns_lock())
-    {
-        if (status == 0x90u && size >= 3)
-        {
-            const int n = data[1] & 0x7Fu, v = data[2] & 0x7Fu;
-            if (v > 0) (void)uiQueue_.push({ UiCommand::Type::NoteOn, n, static_cast<float>(v) / 127.0f, 0.0f });
-            else (void)uiQueue_.push({ UiCommand::Type::NoteOff, n, 0.0f, 0.0f });
-        }
-        else if (status == 0x80u && size >= 2) (void)uiQueue_.push({ UiCommand::Type::NoteOff, static_cast<int>(data[1] & 0x7Fu), 0.0f, 0.0f });
-        else if (status == 0xB0u && size >= 3)
-        {
-            const int cc = data[1] & 0x7Fu, val = data[2] & 0x7Fu;
-            if (cc == 64) (void)uiQueue_.push({ UiCommand::Type::Sustain, val >= 64 ? 1 : 0, 0.0f, 0.0f });
-            else if (cc == 1) (void)uiQueue_.push({ UiCommand::Type::ModWheel, 0, static_cast<float>(val) / 127.0f, 0.0f });
-            else if (cc == 120 || cc == 123) (void)uiQueue_.push({ UiCommand::Type::AllNotesOff, 0, 0.0f, 0.0f });
-        }
-        else if (status == 0xE0u && size >= 3)
-        {
-            const int raw14 = (data[1] & 0x7Fu) | ((data[2] & 0x7Fu) << 7);
-            (void)uiQueue_.push({ UiCommand::Type::PitchBend, 0, (static_cast<float>(raw14 - 8192) / 8192.0f) * 2.0f, 0.0f });
-        }
-        else if (status == 0xC0u && size >= 2)
-        {
-            const int prog = data[1] & 0x7Fu;
-            if (prog < getFactoryPresetCount()) pendingProgramChange_.store(prog, std::memory_order_relaxed);
-        }
-        return;
-    }
-    if (status == 0x90u && size >= 3)
-    {
-        const int n = data[1] & 0x7Fu, v = data[2] & 0x7Fu;
-        if (v > 0) engine_.noteOn(n, static_cast<float>(v) / 127.0f, 0.0f); else engine_.noteOff(n);
-    }
-    else if (status == 0x80u && size >= 2) engine_.noteOff(data[1] & 0x7Fu);
-    else if (status == 0xB0u && size >= 3)
-    {
-        const int cc = data[1] & 0x7Fu, val = data[2] & 0x7Fu;
-        const float norm = static_cast<float>(val) / 127.0f;
-        if (cc == 64) engine_.setSustainPedal(val >= 64);
-        else if (cc == 120 || cc == 123) engine_.allNotesOff();
-        else if (cc == 7) (void)engine_.setParamByKey("level", norm * 1.5f);
-        else if (cc == 10) (void)engine_.setParamByKey("pan", static_cast<float>(val - 64) / 63.0f);
-        else if (cc == 74) (void)engine_.setParamByKey("p1.cutoffHz", 40.0f + norm * 17960.0f);
-        else if (cc == 91) { fxRevMix_ = norm; applyFxParamsLocked(); }
-        else if (cc == 93) { fxChorusMix_ = norm; applyFxParamsLocked(); }
-    }
-    else if (status == 0xE0u && size >= 3)
-    {
-        const int raw14 = (data[1] & 0x7Fu) | ((data[2] & 0x7Fu) << 7);
-        liveTransport_.pitchBendSemitones = (static_cast<float>(raw14 - 8192) / 8192.0f) * 2.0f;
-        engine_.setTransportContext(liveTransport_);
-    }
-    else if (status == 0xC0u && size >= 2)
-    {
-        const int prog = data[1] & 0x7Fu;
-        if (prog < getFactoryPresetCount()) pendingProgramChange_.store(prog, std::memory_order_relaxed);
-    }
+    if (!data || size == 0u) return;
+    abd::plugin::SynthRawMidiChunk chunk {};
+    const std::size_t copyLen = std::min(size, sizeof(chunk.bytes));
+    std::memcpy(chunk.bytes, data, copyLen);
+    chunk.size = static_cast<std::uint16_t>(copyLen);
+    (void)rawMidiQueue_.push(chunk);
 }
 
 bool Abdrjv880PluginEngine::renderBlock(float* outL, float* outR, int numSamples) noexcept
@@ -124,14 +120,11 @@ bool Abdrjv880PluginEngine::renderBlock(float* outL, float* outR, int numSamples
     if (!outL || !outR || numSamples <= 0) return false;
     std::memset(outL, 0, sizeof(float) * static_cast<std::size_t>(numSamples));
     std::memset(outR, 0, sizeof(float) * static_cast<std::size_t>(numSamples));
-    std::unique_lock<std::mutex> lk(engineMutex_, std::try_to_lock);
-    if (!lk.owns_lock()) return false;
+    drainAudioQueues();
 
-    drainUiQueueLocked();
-    applyPendingProgramChangeLocked();
-    const bool active = engine_.renderBlock(outL, outR, numSamples);
+    const bool active = audioEngine_.renderBlock(outL, outR, numSamples);
     dac32k_.processStereo(outL, outR, numSamples);
-    if (fxChorusOn_ >= 0.5f && fxChorusMix_ > 0.001f)
+    if (audioFx_[0] >= 0.5f && audioFx_[4] > 0.001f)
     {
         float cL[64], cR[64];
         for (int off = 0; off < numSamples; off += 64)
@@ -141,7 +134,7 @@ bool Abdrjv880PluginEngine::renderBlock(float* outL, float* outR, int numSamples
             for (int i = 0; i < n; ++i) { outL[off + i] += cL[i]; outR[off + i] += cR[i]; }
         }
     }
-    if (fxRevOn_ >= 0.5f && fxRevMix_ > 0.001f)
+    if (audioFx_[5] >= 0.5f && audioFx_[7] > 0.001f)
     {
         float rL[64], rR[64];
         for (int off = 0; off < numSamples; off += 64)
@@ -151,30 +144,17 @@ bool Abdrjv880PluginEngine::renderBlock(float* outL, float* outR, int numSamples
             for (int i = 0; i < n; ++i) { outL[off + i] += rL[i]; outR[off + i] += rR[i]; }
         }
     }
+    return telemetry_.processOutputAndCapture(outL, outR, numSamples, probe_, audioVoicePool_.getActiveVoiceCount(), active);
+}
 
-    if (probe_.isEnabled())
-    {
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const float s = probe_.nextSample();
-            outL[i] += s;
-            outR[i] += s;
-        }
-    }
-
-    float pL = 0.0f, pR = 0.0f;
-    for (int i = 0; i < numSamples; ++i)
-    {
-        float l = (std::isfinite(outL[i]) && std::abs(outL[i]) <= 16.0f) ? outL[i] : 0.0f;
-        float r = (std::isfinite(outR[i]) && std::abs(outR[i]) <= 16.0f) ? outR[i] : 0.0f;
-        if (std::abs(l) < 1.0e-30f) l = 0.0f;
-        if (std::abs(r) < 1.0e-30f) r = 0.0f;
-        outL[i] = l; outR[i] = r;
-        pL = std::max(pL, std::abs(l)); pR = std::max(pR, std::abs(r));
-    }
-    activeVoices_.store(voicePool_.getActiveVoiceCount(), std::memory_order_relaxed);
-    peakL_.store(pL, std::memory_order_relaxed); peakR_.store(pR, std::memory_order_relaxed);
-    return active || probe_.isEnabled() || pL > 1e-6f || pR > 1e-6f;
+void Abdrjv880PluginEngine::processBlockBypassed(float* outL, float* outR, int numSamples) noexcept
+{
+    if (!outL || numSamples <= 0) return;
+    float* right = outR ? outR : outL;
+    drainAudioQueues();
+    audioEngine_.allNotesOff();
+    (void)audioEngine_.renderBlock(outL, right, numSamples);
+    telemetry_.clearOnBypass(outL, right, numSamples);
 }
 
 } // namespace abd::jv880::plugin

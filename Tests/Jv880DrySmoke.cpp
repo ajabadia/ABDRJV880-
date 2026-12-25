@@ -52,18 +52,33 @@ int main()
     const std::string st = plugin.serializeStateJson();
     check(!st.empty() && plugin.deserializeStateJson(st), "State JSON round-trip succeeds");
 
-    // Canonical *Json RPC contract (aligned with ABDRD50 / ABDRD110)
+    float cutoff = 0.0f, reverbMix = 0.0f;
+    check(plugin.setParamByKey("p1.cutoffHz", 2400.0f) && plugin.getParamByKey("p1.cutoffHz", cutoff) && std::abs(cutoff - 2400.0f) < 0.5f,
+          "setParamByKey/getParamByKey round-trip");
+    check(plugin.setParamByKey("reverb.mix", 0.64f) && plugin.getParamByKey("reverb.mix", reverbMix) && std::abs(reverbMix - 0.64f) < 0.01f,
+          "setParamByKey/getParamByKey reverb.mix round-trip");
+
+    // Canonical *Json RPC contract
     {
         const std::string presets = plugin.handleCustomBridgeCall("getFactoryPresets", "");
+        check(presets.find("\"presets\":[{\"index\":0,") != std::string::npos
+              && presets.find("\"name\":\"A.Piano 1\"") != std::string::npos, "RPC getFactoryPresets returns canonical preset list");
         const std::string bank = plugin.handleCustomBridgeCall("getBankStatus", "");
         const std::string tel = plugin.handleCustomBridgeCall("getTelemetryJson", "");
-        const std::string st = plugin.handleCustomBridgeCall("getStateJson", "");
+        const std::string rpcState = plugin.handleCustomBridgeCall("getStateJson", "");
+        const std::string rpcSetState = plugin.handleCustomBridgeCall("setStateJson", R"({"stateJson":"{\"reverb.mix\":0.42}"})");
+        float rpcMix = 0.0f;
+        check(rpcSetState == "{\"ok\":true}" && plugin.getParamByKey("reverb.mix", rpcMix)
+              && std::abs(rpcMix - 0.42f) < 0.01f, "RPC setStateJson applies state JSON");
+        const std::string rpcGetParam = plugin.handleCustomBridgeCall("getParamByKey", R"({"key":"reverb.mix"})");
+        check(rpcGetParam.find("\"ok\":true") != std::string::npos && rpcGetParam.find("\"value\":0.42") != std::string::npos,
+              "RPC getParamByKey returns reverb.mix 0.42");
         const std::string unk = plugin.handleCustomBridgeCall("noSuchMethod", "");
-        check(presets.find("\"presets\":[{\"index\":0,") != std::string::npos, "RPC getFactoryPresets returns { presets: [...] }");
-        check(bank.find("\"presetCount\":") != std::string::npos, "RPC getBankStatus reports presetCount");
-        check(tel.find("\"peakL\"") != std::string::npos, "RPC getTelemetryJson returns telemetry");
-        check(!st.empty() && st.front() == '{', "RPC getStateJson returns JSON state");
-        check(unk.find("unknown_method") != std::string::npos, "RPC unknown method reports unknown_method");
+        check(bank.find("\"presetCount\":64") != std::string::npos, "RPC getBankStatus reports presetCount 64");
+        check(tel.find("\"peakL\":") != std::string::npos && tel.find("\"peakR\":") != std::string::npos,
+              "RPC getTelemetryJson returns peak telemetry");
+        check(rpcState.find("\"formatId\":\"abd_structured_rompler_state\"") != std::string::npos && rpcState.find("\"engineTypeId\":\"jv880_synth\"") != std::string::npos, "RPC getStateJson returns canonical state");
+        check(unk == "{\"ok\":false,\"error\":\"unknown_method\"}", "RPC unknown method returns canonical error");
     }
 
     std::printf("ABDRJV880_DrySmoke: %d passed, %d failed\n", passed, failed);

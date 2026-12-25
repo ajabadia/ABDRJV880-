@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "engineId": "jv880_synth",
+  "rmsL": 0.40534330,
+  "rmsR": 0.44630925,
+  "peakL": 1.46573246,
+  "peakR": 1.57054234,
+  "dcL": -0.00902631,
+  "dcR": -0.00909763,
+  "lowBandRms": 0.35357929,
+  "midBandRms": 0.19245454,
+  "highBandRms": 0.02227500,
+  "zeroCrossRate": 0.00805556,
+  "nanInfCount": 0
+}

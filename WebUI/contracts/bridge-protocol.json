@@ -10,6 +10,7 @@
     "getEngineStateJson",
     "getFactoryPresets",
     "getParamByKey",
+    "getParamGroups",
     "getStateJson",
     "getSynthState",
     "getTelemetryJson",

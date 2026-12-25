@@ -9,7 +9,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "registry:generate": "node ../ABDShared/Scripts/registry/cli.mjs --input ../ABDShared/Contracts/roland_jv880_parameter_spec.json --cpp Source/Generated/ParameterRegistry.gen.h --js WebUI/src/contracts/registry.gen.js --namespace ABDRJV880::Registry",
+    "registry:check": "node ../ABDShared/Scripts/registry/cli.mjs --input ../ABDShared/Contracts/roland_jv880_parameter_spec.json --cpp Source/Generated/ParameterRegistry.gen.h --js WebUI/src/contracts/registry.gen.js --namespace ABDRJV880::Registry --check"
   },
   "repository": {
     "type": "git",

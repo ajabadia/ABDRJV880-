@@ -1,0 +1,52 @@
+{
+  "$schema": "../ABDShared/Contracts/synth_manifest.schema.json",
+  "schemaVersion": "1.0.0",
+  "productId": "abdrjv880",
+  "archetype": "dedicated_synth",
+  "brand": {
+    "title": "ABDRJV880",
+    "subtitle": "ROLAND JV-880 / SR-JV80"
+  },
+  "theme": {
+    "defaultFamily": "jv880",
+    "defaultPolarity": "dark",
+    "chassisMaterial": "anodized-dark",
+    "cheekStyle": "rack-ears"
+  },
+  "engine": {
+    "typeId": "jv880_synth",
+    "contractId": "roland_jv880",
+    "parameterSpecId": "roland_jv880_parameter_spec",
+    "modulationMatrixId": null,
+    "panelExport": "createJv880EnginePanel",
+    "surfaceMode": "console_multipage"
+  },
+  "banks": {
+    "mode": "abdbank",
+    "abdModelFolder": "ABDRJV880",
+    "brandFolder": "Roland/JV-880",
+    "scopeModels": ["abdrjv880", "abd-rjv880", "roland-jv880", "roland_jv880", "abd-mcx0x"],
+    "graduatesFromBaseRompler": true,
+    "factoryBankId": "Roland_JV880.abdbank",
+    "fixturePath": "Roland_JV880.abdbank"
+  },
+  "fxRack": ["roland_jv_chorus", "roland_jv_reverb", "roland_dac_32k"],
+  "hardwareBridge": {
+    "contractId": "roland_jv880",
+    "defaultMode": "mirror"
+  },
+  "tools": {
+    "arpeggiator": true,
+    "chordModal": false,
+    "mpcPads": true,
+    "pianoRoll": true,
+    "controlSequencer": false,
+    "midiLearn": true,
+    "performanceDeck": false,
+    "liveSysExInspector": false
+  },
+  "custom": {
+    "cppHooks": null,
+    "webEntry": null
+  }
+}
